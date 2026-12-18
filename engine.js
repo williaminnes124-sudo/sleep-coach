@@ -295,9 +295,41 @@ export function healthFlags(rows) {
 export const clock = m => { const t = Math.round((m + 720) % 1440), h = Math.floor(t / 60) % 24, mm = String(t % 60).padStart(2, '0'); return `${h % 12 || 12}:${mm} ${h < 12 ? 'am' : 'pm'}`; };
 const r5 = m => Math.round(m / 5) * 5;
 
+/* Links between one factor and one measured part of the night. These use Google's raw
+   measurements, so they hold up even while the score itself is still an estimate. */
+export const OUTCOMES = [
+  { id: 'restless', part: 'restless', label: 'restlessness', unit: 'min/h', get: r => r.restless / r.asleep * 60, up: 'more restless', down: 'calmer', good: -1, min: .4 },
+  { id: 'tts', part: 'tts', label: 'time to settle', unit: 'min', get: r => r.tts, up: 'slower to settle', down: 'quicker to settle', good: -1, min: 3 },
+  { id: 'awake', part: 'interrupt', label: 'time awake in the night', unit: 'min', get: r => r.interrupt, up: 'more time awake', down: 'less time awake', good: -1, min: 3 },
+  { id: 'asleep', part: 'duration', label: 'time asleep', unit: 'dur', get: r => r.asleep, up: 'longer sleep', down: 'shorter sleep', good: 1, min: 15 },
+];
+const PHRASE = { bed: 'Later bedtimes', wake: 'Later wake-ups', bedShift: 'Bedtimes away from your usual', steps: 'More active days', exercise: 'More exercise', exGap: 'Exercising earlier in the day', nap: 'Longer naps' };
+const TIMING = ['bed', 'wake', 'bedShift'];
+const flatten = (y, x) => { const mx = mean(x), my = mean(y), v = mean(x.map(q => (q - mx) ** 2)), k = v ? mean(x.map((q, i) => (q - mx) * (y[i] - my))) / v : 0; return y.map((q, i) => q - k * (x[i] - mx)); };
+const memo = new WeakMap();
+export function findPatterns(rows) {
+  if (memo.has(rows)) return memo.get(rows); const out = [];
+  FACTORS.forEach((F, k) => OUTCOMES.forEach((O, j) => {
+    if (O.id === 'asleep' && TIMING.includes(F.id)) return; // a lie-in is longer sleep by definition
+    const r = rows.filter(q => q.v[F.id] != null); let x = r.map(q => q.v[F.id]), y = r.map(O.get), A, B;
+    if (F.binary) { y = flatten(y, r.map(q => q.bed)); A = r.map((_, i) => i).filter(i => x[i]); B = r.map((_, i) => i).filter(i => !x[i]); if (A.length < 5 || B.length < 5 || r.length < 14) return; }
+    else { if (r.length < 20 || new Set(x.map(q => Math.round(q))).size < 5) return; const o = r.map((_, i) => i).sort((a, b) => x[a] - x[b]), t = Math.floor(r.length / 3); B = o.slice(0, t); A = o.slice(-t); }
+    const at = (a, i) => mean(i.map(q => a[q])), effect = at(y, A) - at(y, B);
+    out.push({ id: F.id + '-' + O.id, factor: F.id, outcome: O.id, part: O.part, binary: !!F.binary, n: r.length, effect, yA: at(y, A), yB: at(y, B), xA: at(x, A), xB: at(x, B), fmt: F.fmt, unit: O.unit, good: effect * O.good > 0,
+      p: F.binary ? permP(x, y, diff01, 101 + k * 7 + j, 4000) : permP(ranks(x), ranks(y), corr, 101 + k * 7 + j, 4000), big: Math.abs(effect) >= O.min, title: `${PHRASE[F.id] || F.label}: ${effect > 0 ? O.up : O.down}`, outcomeLabel: O.label });
+  }));
+  // Many links are tested, so a fixed p < .05 would turn up flukes. Benjamini-Hochberg: 5% for strong, 15% for possible.
+  out.sort((a, b) => a.p - b.p); let s = 0, m = 0; out.forEach((d, i) => { if (d.p <= .05 * (i + 1) / out.length) s = i + 1; if (d.p <= .15 * (i + 1) / out.length) m = i + 1; });
+  const seen = new Set(), res = out.map((d, i) => ({ ...d, level: !d.big ? 'none' : i < s ? 'solid' : i < m ? 'maybe' : 'none' })).filter(d => d.level !== 'none')
+    .filter(d => { if (!TIMING.includes(d.factor)) return true; if (seen.has(d.outcome)) return false; return seen.add(d.outcome); }); // bedtime and wake time move together: keep the strongest
+  memo.set(rows, res); return res;
+}
+export const unitLabel = (v, f) => f === 'clock' ? clock(v) : f === 'hr' ? `${v.toFixed(1)} h` : f === 'int' ? `${Math.round(v / 100) * 100}` : `${Math.round(v)} min`;
+export const unitText = (v, u) => u === 'dur' ? hm(v) : u === 'min/h' ? `${v.toFixed(1)} min an hour` : `${Math.round(v)} min`;
 export function suggestions(rows, model, done = []) {
   const d = diagnose(rows, model); if (!d) return [];
-  const drv = findDrivers(rows), wc = wakeCluster(rows), S = [], add = (id, part, pri, title, change, why, design = 'paired', normal = 'Do what you normally do.') => S.push({ id, part, pri, title, change, why, design, normal });
+  const pats = findPatterns(rows), wr = pats.find(x => x.factor === 'wake' && x.outcome === 'restless' && x.effect > 0), bt = pats.find(x => x.factor === 'bed' && x.outcome === 'tts' && x.effect < 0);
+  const drv = findDrivers(rows), wc = wakeCluster(rows), S = [], add = (id, part, pri, title, change, why, design = 'paired', normal = 'Do what you normally do.') => S.push({ id, part, pri, title, change, why, design, normal, short: id === 'steadyWake' && wr ? `You’re about ${Math.round(wr.effect / wr.yB * 100)}% more restless on nights you sleep in.` : id === 'notEarly' ? `You settle about ${Math.round(-bt.effect)} minutes quicker on later bedtimes.` : '' });
   const D = id => drv.find(x => x.id === id), g = d.gain, hit = x => x && (x.level === 'solid' || x.level === 'maybe'), boost = x => x.level === 'solid' ? 4 : 1.5;
   // Alcohol is tested as a block, so the app never schedules a drinking night.
   const swaps = { caffeine: ['No caffeine after noon', 'Have your last caffeine before noon.'], alcohol: ['No alcohol', 'Skip alcohol this evening.'], lateMeal: ['Earlier dinner', 'Finish your last big meal at least 3 hours before bed.'], screens: ['Phone out of the bedroom', 'Charge your phone in another room.'], stress: ['Ten-minute brain dump', 'About 2 hours before bed, spend 10 minutes writing down worries and tomorrow\'s plan. Then close the notebook.'], warmRoom: ['Cooler room', 'Set the room about 2°C (4°F) cooler than usual, or drop one layer of bedding.'] };
@@ -315,7 +347,8 @@ export function suggestions(rows, model, done = []) {
   if (g.restless + g.sound >= 1) add('cool', 'restless', g.restless + g.sound * .5, 'Cooler room', swaps.warmRoom[1], `You average ${d.restless.toFixed(0)} restless minutes a night. Warmth is a common cause and quick to test.`);
   if (d.tts > 20 && g.tts >= 1) add('windDown', 'tts', g.tts, ttsBed < -.45 ? 'Go to bed only when sleepy' : 'Hot shower 90 minutes before bed', ttsBed < -.45 ? 'Wait until your eyes are heavy before getting in bed. Keep your normal wake time.' : 'Take a 10-minute hot shower about 90 minutes before bed, then keep the lights low.', `You take ${d.tts.toFixed(0)} minutes on average to reach sound sleep.${ttsBed < -.45 ? ' It takes longer on the nights you go to bed early.' : ''}`);
   const w28 = rows.slice(-28).map(x => x.wake), spread = quantile(w28, .9) - quantile(w28, .1);
-  if (d.n >= 10 && spread >= 90) add('steadyWake', 'restless', 1 + spread / 120, `Get up by ${clock(r5(d.wake) + 20)} every day`, `Get up within 20 minutes of ${clock(r5(d.wake))}, weekends too.`, `Your wake time swings by ${hm(spread)} between early and late days. That shifts your body clock, which can make sleep lighter and slower to start.`, 'block');
+  if (bt && d.asleep >= 470) { const t = clock(r5(d.bed) + 15); add('notEarly', 'tts', 2.5 + boost(bt) / 2, `Lights out no earlier than ${t}`, `Stay up until at least ${t}, then go to bed once you feel sleepy. Keep your usual wake time.`, `On your earliest nights (around ${clock(bt.xB)}) you take ${bt.yB.toFixed(0)} minutes to settle. On your latest (around ${clock(bt.xA)}) it takes ${bt.yA.toFixed(0)}. You average ${hm(d.asleep)} asleep, so you have a little room to try this.`); }
+  if (d.n >= 10 && spread >= 90) add('steadyWake', 'restless', 1 + spread / 120 + (wr ? boost(wr) : 0), `Get up by ${clock(r5(d.wake) + 20)} every day`, `Get up within 20 minutes of ${clock(r5(d.wake))}, weekends too.`, wr ? `Your wake time swings by ${hm(spread)}. When you get up late (around ${clock(wr.xA)}) you stir ${wr.yA.toFixed(1)} minutes an hour, against ${wr.yB.toFixed(1)} when you get up around ${clock(wr.xB)}. Late-morning sleep is naturally lighter, so a test will show whether cutting it helps your score.` : `Your wake time swings by ${hm(spread)} between early and late days. That shifts your body clock, which can make sleep lighter and slower to start.`, 'block');
   if (!S.length) add('cool', 'restless', .5, 'Cooler room', swaps.warmRoom[1], `You average ${d.restless.toFixed(0)} restless minutes a night. Warmth is a common cause and quick to test.`);
   const seen = new Set(); return S.filter(s => !done.includes(s.id)).sort((a, b) => b.pri - a.pri).filter(s => !seen.has(s.id) && seen.add(s.id) && !(s.id === 'cool' && seen.has('warmRoom')));
 }

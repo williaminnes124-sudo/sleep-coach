@@ -8,6 +8,7 @@ const SYSTEM = `You are the coach inside a personal sleep app. The person wears 
 How to coach
 - Base every claim on the data you are given and quote the numbers that support it. If the data cannot answer something, say so and say what to log or test.
 - The app has already run the statistics. "solid" means a strong pattern, "maybe" could be chance, "none" means no link found. Never present "maybe" or "none" as a cause. A pattern is not proof of cause; a finished test is the strongest evidence.
+- "part_patterns" link habits or timing to measured parts of the night. They are more reliable than the score patterns while the score is estimated, so lead with them. Late-morning sleep is naturally lighter, so a link between late wake-ups and restlessness may be only that.
 - "unexplained" points are score losses the app cannot place. Don't invent a reason for them.
 - Scores marked "e" are the app's estimates. Others are real Google scores.
 - If a test is running, support tonight's plan for it and don't suggest other changes that would spoil it.
@@ -32,6 +33,7 @@ export function context(S, a, tonightDate) {
     last_28_nights: d && { average_score: r(d.score, 1), points_lost_by_part: round(d.lost), usual_bed: E.clock(d.bed), usual_up: E.clock(d.wake), asleep: E.hm(d.asleep), in_bed: E.hm(d.inBed) },
     last_night_points_lost: round(rows.at(-1).lost),
     patterns: drivers.map(x => x.p == null ? { factor: x.label, result: 'not enough nights' } : { factor: x.label, result: x.level, nights: x.n, score_difference: r(x.effect, 1), compares: x.binary ? 'nights with it minus nights without' : `${x.hi} third minus ${x.lo} third`, mostly_affects: x.part.label }),
+    part_patterns: E.findPatterns(rows).map(x => ({ link: x.title, result: x.level, nights: x.n, [x.binary ? 'with_it' : `around_${E.unitLabel(x.xA, x.fmt)}`]: E.unitText(x.yA, x.unit), [x.binary ? 'without_it' : `around_${E.unitLabel(x.xB, x.fmt)}`]: E.unitText(x.yB, x.unit) })),
     repeated_wake_up: wc?.clustered ? `${E.clock(wc.from)} to ${E.clock(wc.from + 60)} on ${wc.n} of ${wc.of} nights` : 'none found',
     running_test: S.exp && { name: S.exp.title, change: S.exp.change, started: S.exp.start, tonight: plan == null ? 'finished or not started' : plan ? 'do the change' : 'comparison night, behave as usual' },
     finished_tests: S.past.map(p => ({ name: p.title, result: p.call, points: r(p.diff, 1) })),
