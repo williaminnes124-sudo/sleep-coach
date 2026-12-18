@@ -56,7 +56,7 @@ function session(dp) {
   const off = offMs(s.interval.endUtcOffset ?? s.interval.startUtcOffset);
   const seg = x => ({ t: x.type, a: Date.parse(x.startTime) + off, b: Date.parse(x.endTime) + off });
   const start = Date.parse(s.interval.startTime) + off, end = Date.parse(s.interval.endTime) + off;
-  return { start, end, staged: s.type === 'STAGES' || (s.stages || []).some(x => x.type === 'DEEP' || x.type === 'REM'),
+  return { start, end, off, staged: s.type === 'STAGES' || (s.stages || []).some(x => x.type === 'DEEP' || x.type === 'REM'),
     main: !!s.metadata?.mainSleep, nap: !!s.metadata?.nap,
     stages: (s.stages || []).map(seg).filter(x => x.b > x.a).sort((x, y) => x.a - y.a),
     short: (s.shortAwakenings || []).map(seg).filter(x => x.b > x.a),
@@ -85,7 +85,7 @@ export function parseSleep(points) {
     const stages = [];
     group.forEach((g, i) => { if (i) stages.push({ t: 'AWAKE', a: group[i - 1].end, b: g.start }); stages.push(...g.stages); });
     const night = measure(date, group[0].start, group.at(-1).end, stages, group.flatMap(g => g.short));
-    if (night) nights[date] = night;
+    if (night) nights[date] = { ...night, off: main.off };
     const rest = list.filter(s => !group.includes(s) && s.start > main.end);
     if (rest.length) naps[date] = rest.reduce((m, s) => m + len(s) / MIN, 0);
   }
@@ -199,7 +199,12 @@ export const FACTORS = [
 const ranks = a => { const s = a.map((x, i) => [x, i]).sort((p, q) => p[0] - q[0]), r = Array(a.length);
   for (let i = 0; i < s.length;) { let j = i; while (j < s.length && s[j][0] === s[i][0]) j++; for (let k = i; k < j; k++) r[s[k][1]] = (i + j - 1) / 2; i = j; } return r; };
 const corr = (x, y) => { const mx = mean(x), my = mean(y); let a = 0, b = 0, c = 0; for (let i = 0; i < x.length; i++) { a += (x[i] - mx) * (y[i] - my); b += (x[i] - mx) ** 2; c += (y[i] - my) ** 2; } return b && c ? a / Math.sqrt(b * c) : 0; };
+const tried = new Map(); // the same comparison gives the same answer, so don't reshuffle it after every tap
 function permP(x, y, stat, seed, N = 1500) {
+  const key = `${seed}|${N}|${x}|${y}`; if (tried.has(key)) return tried.get(key); if (tried.size > 800) tried.clear();
+  const v = shuffleP(x, y, stat, seed, N); tried.set(key, v); return v;
+}
+function shuffleP(x, y, stat, seed, N) {
   const r = rng(seed), obs = Math.abs(stat(x, y)), z = [...y]; let hit = 0;
   for (let k = 0; k < N; k++) { for (let i = z.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [z[i], z[j]] = [z[j], z[i]]; } if (Math.abs(stat(x, z)) >= obs - 1e-9) hit++; }
   return (hit + 1) / (N + 1);
@@ -307,25 +312,28 @@ const PHRASE = { bed: 'Later bedtimes', wake: 'Later wake-ups', bedShift: 'Bedti
 const TIMING = ['bed', 'wake', 'bedShift'];
 const flatten = (y, x) => { const mx = mean(x), my = mean(y), v = mean(x.map(q => (q - mx) ** 2)), k = v ? mean(x.map((q, i) => (q - mx) * (y[i] - my))) / v : 0; return y.map((q, i) => q - k * (x[i] - mx)); };
 const memo = new WeakMap();
-export function findPatterns(rows) {
-  if (memo.has(rows)) return memo.get(rows); const out = [];
-  FACTORS.forEach((F, k) => OUTCOMES.forEach((O, j) => {
-    if (O.id === 'asleep' && TIMING.includes(F.id)) return; // a lie-in is longer sleep by definition
-    const r = rows.filter(q => q.v[F.id] != null); let x = r.map(q => q.v[F.id]), y = r.map(O.get), A, B;
+// Compare the highest and lowest third of nights on each factor, for each outcome, then correct for how many links were tried.
+export function scan(rows, factors, outcomes, skip, seed) {
+  const out = [];
+  factors.forEach((F, k) => outcomes.forEach((O, j) => {
+    if (skip(F.id, O.id, O)) return;
+    const r = rows.filter(q => q.v[F.id] != null && O.get(q) != null); let x = r.map(q => q.v[F.id]), y = r.map(O.get), A, B;
     if (F.binary) { y = flatten(y, r.map(q => q.bed)); A = r.map((_, i) => i).filter(i => x[i]); B = r.map((_, i) => i).filter(i => !x[i]); if (A.length < 5 || B.length < 5 || r.length < 14) return; }
     else { if (r.length < 20 || new Set(x.map(q => Math.round(q))).size < 5) return; const o = r.map((_, i) => i).sort((a, b) => x[a] - x[b]), t = Math.floor(r.length / 3); B = o.slice(0, t); A = o.slice(-t); }
     const at = (a, i) => mean(i.map(q => a[q])), effect = at(y, A) - at(y, B);
     out.push({ id: F.id + '-' + O.id, factor: F.id, outcome: O.id, part: O.part, binary: !!F.binary, n: r.length, effect, yA: at(y, A), yB: at(y, B), xA: at(x, A), xB: at(x, B), fmt: F.fmt, unit: O.unit, good: effect * O.good > 0,
-      p: F.binary ? permP(x, y, diff01, 101 + k * 7 + j, 4000) : permP(ranks(x), ranks(y), corr, 101 + k * 7 + j, 4000), big: Math.abs(effect) >= O.min, title: `${PHRASE[F.id] || F.label}: ${effect > 0 ? O.up : O.down}`, outcomeLabel: O.label });
+      p: F.binary ? permP(x, y, diff01, seed + k * 7 + j, 4000) : permP(ranks(x), ranks(y), corr, seed + k * 7 + j, 4000), big: Math.abs(effect) >= O.min, title: `${F.phrase || PHRASE[F.id] || F.label}: ${effect > 0 ? O.up : O.down}`, outcomeLabel: O.label });
   }));
   // Many links are tested, so a fixed p < .05 would turn up flukes. Benjamini-Hochberg: 5% for strong, 15% for possible.
   out.sort((a, b) => a.p - b.p); let s = 0, m = 0; out.forEach((d, i) => { if (d.p <= .05 * (i + 1) / out.length) s = i + 1; if (d.p <= .15 * (i + 1) / out.length) m = i + 1; });
-  const seen = new Set(), res = out.map((d, i) => ({ ...d, level: !d.big ? 'none' : i < s ? 'solid' : i < m ? 'maybe' : 'none' })).filter(d => d.level !== 'none')
+  const seen = new Set(); return out.map((d, i) => ({ ...d, level: !d.big ? 'none' : i < s ? 'solid' : i < m ? 'maybe' : 'none' })).filter(d => d.level !== 'none')
     .filter(d => { if (!TIMING.includes(d.factor)) return true; if (seen.has(d.outcome)) return false; return seen.add(d.outcome); }); // bedtime and wake time move together: keep the strongest
-  memo.set(rows, res); return res;
 }
-export const unitLabel = (v, f) => f === 'clock' ? clock(v) : f === 'hr' ? `${v.toFixed(1)} h` : f === 'int' ? `${Math.round(v / 100) * 100}` : `${Math.round(v)} min`;
-export const unitText = (v, u) => u === 'dur' ? hm(v) : u === 'min/h' ? `${v.toFixed(1)} min an hour` : `${Math.round(v)} min`;
+export function findPatterns(rows) { // a lie-in is longer sleep by definition, so timing is not linked to time asleep
+  if (!memo.has(rows)) memo.set(rows, scan(rows, FACTORS, OUTCOMES, (f, o) => o === 'asleep' && TIMING.includes(f), 101)); return memo.get(rows);
+}
+export const unitLabel = (v, f) => f === 'clock' ? clock(v) : f === 'dur' ? hm(v) : f === 'bpm' ? `${Math.round(v)} bpm` : f === 'hr' ? `${v.toFixed(1)} h` : f === 'int' ? `${Math.round(v / 100) * 100}` : `${Math.round(v)} min`;
+export const unitText = (v, u) => u === 'dur' ? hm(v) : u === 'bpm' || u === 'ms' ? `${Math.round(v)} ${u}` : u === '%' ? `${Math.round(v)}%` : u === 'min/h' ? `${v.toFixed(1)} min an hour` : `${Math.round(v)} min`;
 export function suggestions(rows, model, done = []) {
   const d = diagnose(rows, model); if (!d) return [];
   const pats = findPatterns(rows), wr = pats.find(x => x.factor === 'wake' && x.outcome === 'restless' && x.effect > 0), bt = pats.find(x => x.factor === 'bed' && x.outcome === 'tts' && x.effect < 0);

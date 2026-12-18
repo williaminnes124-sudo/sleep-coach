@@ -62,3 +62,21 @@ export async function download(today, days = 90) {
   res.forEach((r, i) => { if (r.status === 'fulfilled') extra[keys[i]] = r.value; else missing.push(keys[i]); });
   return { ...parseSleep(sleep), ...extra, missing, count: sleep.length, from, at: Date.now() };
 }
+
+/* Heart rate and variability every five minutes, plus breathing by stage, for nights that don't have them yet.
+   Stored on each night as { pre, hr: [[minute, average]], hrv: [[minute, ms]], resp }, counted from getting into bed. */
+export async function vitals(nights) {
+  const tk = token(), M = 60000, iso = t => new Date(t).toISOString(), need = Object.values(nights).filter(n => !n.vit && n.off != null).sort((a, b) => a.start - b.start); if (!tk || !need.length) return;
+  const groups = []; for (const n of need) { const g = groups.at(-1); if (g && n.end - g[0].start < 13 * 864e5) g.push(n); else groups.push([n]); } // Google allows 14 days per heart rate request
+  const breath = await all('respiratory-rate-sleep-summary/dataPoints', `respiratory_rate_sleep_summary.sample_time.physical_time >= "${iso(need[0].start - need[0].off)}"`, tk, 200).then(p => p.map(x => x.respiratoryRateSleepSummary).filter(Boolean)).catch(() => []);
+  const load = async g => {
+    const from = iso(g[0].start - g[0].off - 60 * M), to = iso(g.at(-1).end - g.at(-1).off);
+    const [h, v] = await Promise.all([call('heart-rate/dataPoints:rollUp', tk, { range: { startTime: from, endTime: to }, windowSize: '300s', pageSize: 10000 }).then(j => j.rollupDataPoints || []),
+      all('heart-rate-variability/dataPoints', `heart_rate_variability.sample_time.physical_time >= "${from}" AND heart_rate_variability.sample_time.physical_time < "${to}"`, tk, 5000).catch(() => [])]);
+    const hr = h.map(p => [Date.parse(p.startTime), num(p.heartRate?.beatsPerMinuteAvg)]).filter(x => x[1]), hrv = v.map(p => p.heartRateVariability).filter(Boolean).map(x => [Date.parse(x.sampleTime.physicalTime), num(x.rootMeanSquareOfSuccessiveDifferencesMilliseconds)]).filter(x => x[1]);
+    for (const n of g) { const a = n.start - n.off, b = n.end - n.off, cut = (l, d) => l.filter(x => x[0] >= a && x[0] < b).map(x => [Math.round((x[0] - a) / M), Number(x[1].toFixed(d))]).sort((x, y) => x[0] - y[0]), pre = hr.filter(x => x[0] >= a - 60 * M && x[0] < a).map(x => x[1]), r = breath.find(x => { const t = Date.parse(x.sampleTime?.physicalTime); return t > a && t <= b + 60 * M; }), z = k => num(r?.[k]?.breathsPerMinute) || null;
+      const got = cut(hr, 1); if (!got.length && Date.now() - b < 2 * 864e5) continue; // the band may still be uploading: ask again next time
+      n.vit = { pre: pre.length >= 6 ? Number((pre.reduce((s, x) => s + x, 0) / pre.length).toFixed(1)) : null, hr: got, hrv: cut(hrv, 0), resp: r ? { D: z('deepSleepStats'), L: z('lightSleepStats'), R: z('remSleepStats') } : null }; }
+  };
+  const res = await Promise.allSettled(groups.map(load)), bad = res.find(x => x.status === 'rejected'); if (bad) throw bad.reason;
+}

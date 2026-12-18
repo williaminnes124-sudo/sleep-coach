@@ -34,5 +34,9 @@ nav { position: fixed; inset: auto 0 0; display: flex; justify-content: center; 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
 textarea { background: var(--raise); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; font: inherit; font-size: 16px; color: inherit; resize: none; display: block; } label.stack textarea { margin-top: 6px; } .links { display: flex; gap: 16px; } a.btn { display: grid; place-items: center; text-decoration: none; } .card > .btn { margin-top: 12px; } .row > span { overflow-wrap: anywhere; }
+.range { position: relative; height: 8px; border-radius: 5px; background: var(--track); } .range i { position: absolute; top: 0; height: 8px; background: #7d5228; border-radius: 5px; } .range b { position: absolute; top: -3px; width: 4px; height: 16px; border-radius: 2px; background: var(--ink); margin-left: -2px; }
+.science { border-left: 2px solid var(--bar); padding-left: 12px; } .science + .science { margin-top: 12px; } .science a { font-size: .84rem; } .cyc { display: flex; height: 14px; gap: 2px; margin: 6px 0 4px; } .cyc i { border-radius: 2px; min-width: 2px; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .card > .two { margin-top: 12px; }
 .plan { display: grid; gap: 10px; } .plan .card { display: flex; gap: 14px; text-align: left; align-items: baseline; } .plan .card b { font: 1.5rem/1 Georgia, serif; color: var(--amber); } .plan .card span > * + * { margin-top: 4px; }
+
+.plan { gap: 8px; } .plan .card { padding: 10px 16px; } .plan .sub { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
