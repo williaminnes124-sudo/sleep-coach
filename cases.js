@@ -28,7 +28,7 @@ export function find(rows, model) {
         ...better.slice(0, 3).map(r => `On ${date(r.n.date)} you woke at ${clock(r.at)}, then stayed in bed until ${clock(r.n.wake)}. Getting up at ${clock(r.at)} would have scored about ${Math.round(r.now)} instead of ${Math.round(r.was)}, by the app’s estimate, with ${Math.round(r.lost)} minutes less sleep.`)];
       if (re.length > better.length) L.push(`It wouldn’t have helped every time: on ${re.length - better.length} of ${re.length} such nights, getting up made little difference or lowered the estimate.`);
       out.push({ id: 'wakeups', title: doze ? 'Your worst nights fall apart near the end' : 'A few long wake-ups do most of the damage', points: gap * share(woke), cost: gap * share(woke), nights: woke.map(n => n.date), lines: L, chart: 'wakes', science: ['soundsleep'], part: 'interrupt', design: 'block',
-        short: doze ? `Nights with a long wake-up score ${Math.round(gap)} lower. Most of that waking is near the end.` : `Nights with a long wake-up average ${Math.round(gap)} points less.`,
+        short: doze ? `Nights with a long wake-up score ${Math.round(gap)} lower.` : `Nights with a long wake-up average ${Math.round(gap)} points less.`,
         plan: doze ? { title: 'Get up when you wake', do: `If you wake after ${clock(Math.round((usualUp - 60) / 15) * 15)} and aren’t asleep again within about 10 minutes, get up for the day.` } : { title: 'Find what wakes you', do: 'Note what you notice on each wake-up: light, noise, heat, the bathroom or your mind racing.' } });
     }
   }
@@ -86,4 +86,16 @@ export function applyAnswers(c, answers) { // the commonest answer picks the fix
   const mine = answers.filter(x => x.id === c.id); if (!mine.length) return c;
   const n = {}; for (const x of mine) n[x.pick] = (n[x.pick] || 0) + 1; const [top, k] = Object.entries(n).filter(([x]) => FIX[x]).sort((a, b) => b[1] - a[1])[0] || [];
   return { ...c, told: mine.map(x => `${x.night === 'usual' ? 'Usually' : date(x.night)}: ${x.pick.toLowerCase()}`), ...(top ? { because: `You said “${top.toLowerCase()}”${k > 1 ? ` ${k} times` : ''}.`, plan: { title: FIX[top][0], do: FIX[top][1] } } : {}) };
+}
+/* What the average would be with some problems gone: those nights are lifted to this person's own clean-night average.
+   A night with two problems gets half the lift from each, so the parts add up and nothing is counted twice. */
+export const FIXABLE = { wakeups: 'No long wake-ups', settling: 'Settle as fast as usual' };
+export function whatIf(rows, cases, on = [], window = 28) {
+  const P = cases.filter(c => FIXABLE[c.id]), bad = n => P.filter(c => c.nights.includes(n.date)).map(c => c.id), ok = rows.filter(n => !bad(n).length), clean = ok.length ? mean(ok.map(n => n.value)) : 0;
+  return mean(rows.slice(-window).map(n => { const b = bad(n); return n.value + (b.length ? Math.max(0, clean - n.value) * b.filter(x => on.includes(x)).length / b.length : 0); }));
+}
+// Each case's cost is that same sum over recent nights, so every screen shows one figure.
+export function price(rows, cases) {
+  const base = whatIf(rows, cases), out = cases.map(c => ({ ...c, cost: FIXABLE[c.id] ? whatIf(rows, cases, [c.id]) - base : 0 })), top = out.filter(c => c.cost > 0).sort((a, b) => b.cost - a.cost);
+  return [...top, ...out.filter(c => !top.includes(c))];
 }
