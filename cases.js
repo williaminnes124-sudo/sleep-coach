@@ -99,3 +99,10 @@ export function price(rows, cases) {
   const base = whatIf(rows, cases), out = cases.map(c => ({ ...c, cost: FIXABLE[c.id] ? whatIf(rows, cases, [c.id]) - base : 0 })), top = out.filter(c => c.cost > 0).sort((a, b) => b.cost - a.cost);
   return [...top, ...out.filter(c => !top.includes(c))];
 }
+// Personal bests, each tied to the night it happened. A run counts recorded nights in a row with no long wake-up.
+export function records(rows) {
+  const sum = (n, t) => n.stages.reduce((s, q) => s + (q[0] === t ? q[2] - q[1] : 0), 0), top = f => rows.reduce((b, n) => f(n) > f(b) ? n : b, rows[0]); let run = 0, best = { n: 0 };
+  for (const n of rows) { run = long(n).length ? 0 : run + 1; if (run >= best.n) best = { n: run, date: n.date }; }
+  const s = top(n => n.value), d = top(n => sum(n, 'D')), r = top(n => sum(n, 'R'));
+  return [{ t: 'Best night', v: `${Math.round(s.value)}${s.isActual ? '' : ' est.'}`, date: s.date }, { t: 'Most deep sleep', v: hm(sum(d, 'D')), date: d.date }, { t: 'Most REM', v: hm(sum(r, 'R')), date: r.date }, ...(best.n > 1 ? [{ t: 'Longest calm run', v: `${best.n} nights`, date: best.date }] : [])];
+}
