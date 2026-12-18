@@ -35,3 +35,4 @@ nav { position: fixed; inset: auto 0 0; display: flex; justify-content: center; 
 
 textarea { background: var(--raise); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; font: inherit; font-size: 16px; color: inherit; resize: none; display: block; } label.stack textarea { margin-top: 6px; } .links { display: flex; gap: 16px; } a.btn { display: grid; place-items: center; text-decoration: none; } .card > .btn { margin-top: 12px; } .row > span { overflow-wrap: anywhere; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .card > .two { margin-top: 12px; }
+.plan { display: grid; gap: 10px; } .plan .card { display: flex; gap: 14px; text-align: left; align-items: baseline; } .plan .card b { font: 1.5rem/1 Georgia, serif; color: var(--amber); } .plan .card span > * + * { margin-top: 4px; }
