@@ -19,9 +19,9 @@ export function pickNights(rows, scores, k = 7) {
 export function steps(a, fixOf) {
   const { d, rows, model } = a; if (!d) return null; const r = rows.slice(-28), avg = f => E.mean(r.map(f)), used = new Set(), total = 100 - Math.round(d.score);
   const now = { duration: `You sleep ${E.hm(d.asleep)}. Full marks starts at about 9 hours.`, sound: `${Math.round(avg(n => E.soundOf(n) / n.asleep) * 100)}% of your sleep is sound. Full marks needs about 95%.`, tts: `You take ${min(d.tts)} to settle. Full marks needs 8 or less.`, restless: `You stir for ${min(d.restless)} a night. Full marks needs almost none.`,
-    wake: `You’re awake ${min(d.interrupt)} a night. Full marks needs none.`, other: model.n >= 7 ? 'These are left over after matching your real Google scores.' : 'Google marks you lower than the parts this app can measure. It can’t yet tell which part Google is stricter on.' };
+    wake: `You’re awake ${min(d.interrupt)} a night. Full marks needs none.`, other: model.n >= 7 ? 'These are left over after matching your real Google scores.' : 'Google marks you lower than the parts this app can measure can explain.' };
   const solve = id => {
-    if (id === 'other') return model.n >= 7 ? { title: 'Nothing to fix here yet', do: 'More scores will shrink this.', quiet: true } : { title: 'Add 7 Google scores', do: 'The app compares them with your nights to find where these points go.', scores: true };
+    if (id === 'other') return model.n >= 7 ? { title: 'Nothing to fix here yet', do: 'More scores will shrink this.', quiet: true } : { title: 'Import your Google scores', do: 'The app compares them with your nights to find where these points go.', scores: true };
     if (id === 'duration' && d.asleep >= 495) return { title: 'Leave this one', do: 'You already sleep plenty. More time in bed could make you more restless.', quiet: true };
     if (id === 'tts' && d.tts <= 12) return { title: 'Leave this one', do: 'You already settle quickly.', quiet: true };
     const c = a.cases.find(c => c.design !== 'none' && !used.has('case-' + c.id) && { wakeups: 'wake', settling: 'tts', heart: 'sound' }[c.id] === id), w = c && fixOf(c); if (w) { used.add('case-' + c.id); return { ...w, sheet: 'case', id: c.id, why: c.because || c.short }; }

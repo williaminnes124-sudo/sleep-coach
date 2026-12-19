@@ -129,43 +129,48 @@ export function fractions(n) {
     tts: interp(CURVES.tts, n.tts), restless: interp(CURVES.restless, n.restless / n.asleep),
     interrupt: interp(CURVES.interrupt, n.interrupt), awakenings: interp(CURVES.awakenings, n.awakenings) };
 }
-export const priorModel = () => ({ w: Object.fromEntries(COMPONENTS.map(c => [c.id, c.weight])), b: 0, n: 0, mae: null });
+const IDS = COMPONENTS.map(c => c.id), each = f => Object.fromEntries(IDS.map(i => [i, f(i)]));
+// `p` is how strict each part is marked: 1 is the starting curve, higher is stricter. Full marks stay full marks, so a perfect night is 100.
+export const priorModel = () => ({ w: Object.fromEntries(COMPONENTS.map(c => [c.id, c.weight])), p: each(() => 1), b: 0, n: 0, mae: null });
+const marks = (f, p) => each(i => Math.pow(Math.max(0, f[i]), p[i])), predict = (m, f) => { const g = marks(f, m.p); return 100 + m.b - IDS.reduce((s, i) => s + m.w[i] * (1 - g[i]), 0); };
 
-function fit(rows) { // ridge toward the starting weights, weights never negative
-  const ids = COMPONENTS.map(c => c.id), p = priorModel().w, w = { ...p }; let b = 0;
-  const pred = r => b + ids.reduce((s, i) => s + w[i] * r.f[i], 0);
-  for (let it = 0; it < 200; it++) {
-    for (const i of ids) {
-      const lam = 60 / p[i]; let num = lam * p[i], den = lam;
-      for (const r of rows) { const e = r.y - (pred(r) - w[i] * r.f[i]); num += e * r.f[i]; den += r.f[i] ** 2; }
-      w[i] = Math.max(0, num / den);
-    }
-    let e = 0; for (const r of rows) e += r.y - (pred(r) - b);
-    b = e / (rows.length + 1);
+function weights(rows, p) { // ridge toward the starting weights, weights never negative
+  const prior = priorModel().w, w = { ...prior }, X = rows.map(r => { const g = marks(r.f, p); return each(i => 1 - g[i]); }), y = rows.map(r => 100 - r.y), res = y.map((v, k) => v - IDS.reduce((s, i) => s + w[i] * X[k][i], 0));
+  for (let it = 0; it < 80; it++) for (const i of IDS) {
+    const lam = 64 / prior[i] ** 2; let num = lam * prior[i], den = lam; X.forEach((x, k) => { num += (res[k] + w[i] * x[i]) * x[i]; den += x[i] ** 2; });
+    const v = Math.max(0, num / den), d = v - w[i]; if (d) { X.forEach((x, k) => { res[k] -= d * x[i]; }); w[i] = v; }
   }
-  return { w, b };
+  return { w, res, cost: res.reduce((s, e) => s + e * e, 0) + IDS.reduce((s, i) => s + 64 / prior[i] ** 2 * (w[i] - prior[i]) ** 2, 0) };
 }
-// Before there are enough typed scores, shift every estimate so the average matches
-// what the person says Google Health usually shows.
+function fit(rows) {
+  let best = null, p0 = 1; const go = p => ({ p, ...weights(rows, p) });
+  for (const k of [.4, .6, .8, 1, 1.3, 1.6, 2, 2.5, 3.2, 4, 5]) { const t = go(each(() => k)); if (!best || t.cost < best.cost) { best = t; p0 = k; } }
+  if (rows.length >= 20) { const pen = p => 12 * IDS.reduce((s, i) => s + Math.log(p[i] / p0) ** 2, 0); // enough nights to let parts differ
+    for (let r = 0; r < 3; r++) for (const i of IDS) for (const k of [.7, 1.4]) { const p = { ...best.p, [i]: Math.min(8, Math.max(.2, best.p[i] * k)) }, t = go(p); if (t.cost + pen(p) < best.cost + pen(best.p) - 1) best = t; } }
+  return { w: best.w, p: best.p, b: -best.res.reduce((s, e) => s + e, 0) / (rows.length + 5) };
+}
+// Before there are enough real scores, mark every part equally more strictly (or gently)
+// until the average matches what the person says Google Health usually shows.
 export function calibrate(nights, scores, usual = null) {
   const rows = nights.filter(n => scores[n.date] != null).map(n => ({ f: fractions(n), y: scores[n.date] }));
   if (rows.length < 7) {
-    const p = priorModel(), est = f => COMPONENTS.reduce((s, c) => s + p.w[c.id] * f[c.id], 0), off = rows.map(q => q.y - est(q.f));
-    if (usual != null && nights.length) { const o = usual - mean(nights.slice(-28).map(n => est(fractions(n)))); off.push(o, o, o); }
-    return { ...p, b: off.length ? mean(off) : 0, n: rows.length, anchored: off.length > 0 };
+    const recent = nights.slice(-28).map(fractions), has = usual != null && recent.length, m = priorModel(), at = k => ({ ...m, p: each(() => k) });
+    if (!rows.length && !has) return { ...m, anchored: false };
+    const gap = k => { const q = at(k), off = rows.map(r => r.y - predict(q, r.f)); if (has) { const o = usual - mean(recent.map(f => predict(q, f))); off.push(o, o, o); } return mean(off); };
+    let lo = .1, hi = 8; for (let i = 0; i < 40; i++) { const k = Math.sqrt(lo * hi); gap(k) < 0 ? lo = k : hi = k; } const k = Math.sqrt(lo * hi);
+    return { ...at(k), b: Math.abs(gap(k)) < .05 ? 0 : gap(k), n: rows.length, anchored: true };
   }
-  const ids = COMPONENTS.map(c => c.id);
-  const errs = rows.map((r, i) => { const m = fit(rows.filter((_, j) => j !== i)); return Math.abs(r.y - m.b - ids.reduce((s, k) => s + m.w[k] * r.f[k], 0)); });
+  const K = Math.min(8, rows.length), errs = []; for (let k = 0; k < K; k++) { const m = fit(rows.filter((_, i) => i % K !== k)); rows.forEach((r, i) => { if (i % K === k) errs.push(Math.abs(r.y - predict(m, r.f))); }); }
   return { ...fit(rows), n: rows.length, mae: mean(errs), anchored: true };
 }
 export function scoreNight(n, model, actual) {
-  const f = fractions(n); let raw = model.b; const lost = {};
-  for (const c of COMPONENTS) { raw += model.w[c.id] * f[c.id]; lost[c.id] = model.w[c.id] * (1 - f[c.id]); }
-  const est = Math.max(0, Math.min(100, raw)), value = actual ?? est;
+  const f = fractions(n), g = marks(f, model.p), lost = each(i => model.w[i] * (1 - g[i])), est = Math.max(0, Math.min(100, predict(model, f))), value = actual ?? est;
   // Points the six parts don't account for stay visible as "other" instead of being blamed on a part.
   const total = Object.values(lost).reduce((a, x) => a + x, 0), gap = 100 - value;
   if (total > gap) for (const id in lost) lost[id] *= gap / total;
-  lost.other = Math.max(0, gap - total);
+  // A real score a little below the estimate is ordinary estimating error: share it out. A big miss stays visible.
+  else if (actual != null && total) { const k = Math.min(1.35, gap / total); for (const id in lost) lost[id] *= k; }
+  lost.other = Math.max(0, gap - IDS.reduce((s, i) => s + lost[i], 0)); if (lost.other < 1e-6) lost.other = 0;
   return { est, value, isActual: actual != null, lost, f };
 }
 
@@ -245,7 +250,7 @@ export function findDrivers(rows) {
 /* ---------- 5. Why not 90, and the way there ---------- */
 export function requiredAsleep(target, lostOther, model) { // minutes asleep needed if every other part stays as it is
   const f = 1 - (100 - target - lostOther) / (model.w.duration || 1); if (f > 1) return null;
-  for (let m = 240; m <= 540; m += 5) if (interp(CURVES.duration, m) >= f) return m;
+  for (let m = 240; m <= 540; m += 5) if (interp(CURVES.duration, m) ** model.p.duration >= f) return m;
   return null;
 }
 export function diagnose(rows, model, target = 90) {
@@ -258,7 +263,7 @@ export function diagnose(rows, model, target = 90) {
   }
   // Sleeping longer is a scheduling choice, so credit up to 45 extra minutes even if never tried.
   const asleep = avg('asleep'), goal = Math.min(Math.max(asleep, 510), asleep + 45);
-  gain.duration = Math.max(gain.duration, model.w.duration * (interp(CURVES.duration, goal) - interp(CURVES.duration, asleep)));
+  gain.duration = Math.max(gain.duration, model.w.duration * (interp(CURVES.duration, goal) ** model.p.duration - interp(CURVES.duration, asleep) ** model.p.duration));
   lost.other = mean(r.map(x => x.lost.other));
   const other = 100 - score - lost.duration;
   const need = requiredAsleep(target, other, model), eff = avg('asleep') / avg('inBed');
