@@ -8,6 +8,11 @@ const real = n => n.stages.filter(s => s[0] in LANE), stageAt = (st, m) => (st.f
 export const fullness = v => clamp((v - 55) / 35, .05);
 export function moon(f, r) { return f >= .995 ? `M0,${-r}A${r},${r} 0 1 1 0,${r}A${r},${r} 0 1 1 0,${-r}Z` : `M0,${-r}A${r},${r} 0 0 1 0,${r}A${(r * Math.abs(1 - 2 * f)).toFixed(2)},${r} 0 0 ${f > .5 ? 1 : 0} 0,${-r}Z`; }
 
+// The smoothed depth of the night, minute by minute, from 0 (top) to 1.
+function curve(n) { const st = real(n), N = Math.ceil(n.inBed), raw = Array.from({ length: N + 1 }, (_, m) => LANE[stageAt(st, m)]); return raw.map((_, m) => { let a = 0, b = 0; for (let k = -4; k <= 4; k++) { const v = raw[clamp(m + k, 0, N)], w = 5 - Math.abs(k); a += v * w; b += w; } return a / b; }); }
+// The whole night as one horizon line, for the home screen.
+export function skyline(n, H = 84) { const c = curve(n), W = 390, pts = []; for (let i = 0; i < c.length; i += 3) pts.push(`${(i / (c.length - 1) * W).toFixed(1)},${(c[i] * (H - 8)).toFixed(1)}`); pts.push(`${W},${(c.at(-1) * (H - 8)).toFixed(1)}`); return `<svg class="line390" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="hz" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c97a30" stop-opacity=".34"/><stop offset="1" stop-color="#c97a30" stop-opacity="0"/></linearGradient></defs><polygon class="rise" points="0,${H} ${pts.join(' ')} ${W},${H}" fill="url(#hz)"/><polyline class="draw" pathLength="1" points="${pts.join(' ')}"/></svg>`; }
+
 // The points of this night worth stopping for, in order. `at` is minutes after getting into bed.
 export function moments(n) {
   const s = T.shape(n), o = [{ at: 0, t: `Into bed at ${E.clock(n.bed)}` }]; if (!s) return o;
@@ -29,26 +34,24 @@ export function html(n, top) {
 
 let stop = () => {};
 export function unmount() { stop(); stop = () => {}; }
-export function mount(root, n) {
+export function mount(root, n, sky) {
   unmount(); const q = s => root.querySelector(s), stage = q('.stage'), svg = q('.scene'), range = q('input'), btn = q('[data-play]'), st = real(n), ms = moments(n), hr = (n.vit?.hr || []).filter(h => h[0] <= n.inBed), N = Math.ceil(n.inBed);
-  const raw = Array.from({ length: N + 1 }, (_, m) => LANE[stageAt(st, m)]), soft = raw.map((_, m) => { let a = 0, b = 0; for (let k = -4; k <= 4; k++) { const v = raw[clamp(m + k, 0, N)], w = 5 - Math.abs(k); a += v * w; b += w; } return a / b; });
+  const soft = curve(n);
   let W = 0, H = 0, el = {}, shown = null, play = null, frame = 0, last = 0, beat = 0, cap = null, dead = false;
   const depth = m => { const i = Math.floor(clamp(m, 0, N)), f = clamp(m, 0, N) - i; return (soft[i] + (soft[Math.min(N, i + 1)] - soft[i]) * f) * H; };
   function build() { // redrawn only when the size changes
-    W = svg.clientWidth; H = svg.clientHeight; if (!W || !H) return; let r = 7; const rnd = () => (r = r * 16807 % 2147483647) / 2147483647, L = 260, pts = [`${-L},${depth(0)}`]; for (let m = 0; m < n.inBed; m++) pts.push(`${m * PX},${depth(m).toFixed(1)}`); for (const x of [0, L]) pts.push(`${n.inBed * PX + x},${depth(n.inBed).toFixed(1)}`);
+    W = svg.clientWidth; H = svg.clientHeight; if (!W || !H) return; const L = 260, pts = [`${-L},${depth(0)}`]; for (let m = 0; m < n.inBed; m++) pts.push(`${m * PX},${depth(m).toFixed(1)}`); for (const x of [0, L]) pts.push(`${n.inBed * PX + x},${depth(n.inBed).toFixed(1)}`);
     const line = pts.join(' '), far = n.inBed * PX + L;
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-    svg.innerHTML = `<defs><linearGradient id="gd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c97a30" stop-opacity=".3"/><stop offset="1" stop-color="#c97a30" stop-opacity="0"/></linearGradient><radialGradient id="dw" cx=".5" cy="1" r="1"><stop offset="0" stop-color="#f0b070" stop-opacity=".55"/><stop offset="1" stop-color="#f0b070" stop-opacity="0"/></radialGradient><clipPath id="cp"><rect x="${-L}" y="0" width="0" height="${H}"/></clipPath></defs>
-    <rect class="dawn" width="${W}" height="${H}" fill="url(#dw)" opacity="0"/><g class="stars">${Array.from({ length: 60 }, (_, i) => `<circle cx="${(rnd() * (W + 130)).toFixed(1)}" cy="${(rnd() * H * .8).toFixed(1)}" r="${(.5 + rnd() * 1.1).toFixed(2)}" style="animation-delay:${-(i % 9) * .5}s"/>`).join('')}</g>
+    svg.innerHTML = `<defs><linearGradient id="gd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c97a30" stop-opacity=".3"/><stop offset="1" stop-color="#c97a30" stop-opacity="0"/></linearGradient><clipPath id="cp"><rect x="${-L}" y="0" width="0" height="${H}"/></clipPath></defs>
     ${Object.entries(LANE).map(([k, v]) => `<line x1="0" x2="${W}" y1="${v * H}" y2="${v * H}" stroke="#3a322b" stroke-dasharray="2 6"/>`).join('')}
-    <g class="moon"><circle r="18" fill="#2a241f"/><path d="${moon(fullness(n.value), 18)}" fill="#f6ead9"/></g>
     <g class="world"><polygon points="${-L},${H} ${line} ${far},${H}" fill="url(#gd)" clip-path="url(#cp)"/><polyline points="${line}" stroke="#4a4038" stroke-width="2"/><polyline points="${line}" stroke="#f0b070" stroke-width="3" clip-path="url(#cp)"/>${ms.map(x => `<circle class="mk" cx="${x.at * PX}" cy="${depth(x.at).toFixed(1)}" r="4"/>`).join('')}</g>${Object.entries(LANE).map(([k, v]) => `<text x="18" y="${v * H - 7}">${{ A: 'Awake', R: 'REM', L: 'Light', D: 'Deep' }[k]}</text>`).join('')}<circle class="halo" r="9"/><circle class="dot" r="7"/>`;
-    const g = s => svg.querySelector(s); el = { dawn: g('.dawn'), stars: g('.stars'), moon: g('.moon'), world: g('.world'), halo: g('.halo'), dot: g('.dot'), clip: g('#cp rect'), L }; const p = shown; shown = null; draw(p ?? goal());
+    const g = s => svg.querySelector(s); el = { world: g('.world'), halo: g('.halo'), dot: g('.dot'), clip: g('#cp rect'), L }; const p = shown; shown = null; draw(p ?? goal());
   }
   const base = () => root.getBoundingClientRect().top + scrollY - parseFloat(getComputedStyle(stage).top), goal = () => clamp((scrollY - base()) / LONG), jump = p => scrollTo(0, base() + p * LONG);
   function draw(p) {
     if (!W) return; shown = p; const t = p * n.inBed, k = p >= 1 ? 'A' : stageAt(st, t), cx = W * .45, y = depth(t), x = t * PX;
-    el.world.style.transform = `translateX(${cx - x}px)`; el.clip.setAttribute('width', x + el.L); el.stars.style.transform = `translateX(${-p * 120}px)`; el.moon.style.transform = `translate(${W * (.2 + .66 * p)}px,${H * (.3 - .18 * Math.sin(Math.PI * p))}px)`; el.dawn.setAttribute('opacity', clamp((p - .8) / .2)); el.dot.style.transform = `translate(${cx}px,${y}px)`; el.halo.dataset.at = `${cx}px,${y}px`;
+    el.world.style.transform = `translateX(${cx - x}px)`; el.clip.setAttribute('width', x + el.L); const box = svg.getBoundingClientRect(); sky.to({ x: box.left + W * (.2 + .66 * p), y: box.top + H * (.3 - .18 * Math.sin(Math.PI * p)), r: 18, v: n.value }); sky.mood(k, clamp((p - .8) / .2)); el.dot.style.transform = `translate(${cx}px,${y}px)`; el.halo.dataset.at = `${cx}px,${y}px`;
     stage.dataset.s = k; q('.clk').textContent = E.clock(n.bed + t); q('.st').textContent = p >= 1 ? 'Up' : NAME[k]; const h = heart(t); q('.bpm').textContent = h ? `Heart ${Math.round(h)} bpm` : '';
     for (const b of root.querySelectorAll('[data-k]')) b.textContent = E.hm(st.reduce((a, s) => a + (s[0] === b.dataset.k ? clamp(t - s[1], 0, s[2] - s[1]) : 0), 0));
     const c = ms.filter(m => m.at <= t + .5).at(-1), say = c && (t - c.at < 45 || p >= 1) ? c.t : ''; if (say !== cap) { cap = say; const e = q('.cap'); e.textContent = say; e.classList.remove('in'); void e.offsetWidth; e.classList.add('in'); }
