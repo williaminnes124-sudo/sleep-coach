@@ -91,3 +91,4 @@ main.fit { height: 100dvh; min-height: 0; overflow: hidden; gap: 10px; padding-b
 .grab { display: block; width: 38px; height: 4px; border-radius: 2px; background: #4a4038; margin: -8px auto 8px; } dialog { transition: transform .35s var(--ease); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after, ::backdrop { transition: none !important; animation: none !important; } }
 .pick { position: relative; display: grid; place-items: center; overflow: hidden; } .pick input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; font-size: 16px; } dialog ol a { color: var(--amber); }
+.match .rt { padding: 10px 0; border-bottom: 1px solid var(--line); } .match b { font: 400 1.8rem/1 var(--serif); font-variant-numeric: lining-nums; }
