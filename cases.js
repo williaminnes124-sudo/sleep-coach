@@ -5,31 +5,31 @@ export const date = k => new Date(k + 'T12:00Z').toLocaleDateString('en-GB', { w
 const list = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a.at(-1), n1 = x => x.toFixed(1), avg = (r, f) => mean(r.map(f)), score = n => Math.round(n.value), plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 // The same night, had the person got up at minute m. Uses the app's own score estimate, so compare estimate with estimate.
-export function upAt(n, m, model) {
+export function upAt(n, m, mark) { // `mark(night, changes)` gives the score of that night with the changes made
   const st = n.stages.filter(s => s[1] < m).map(([t, a, b]) => ({ t: NAME[t], a: n.start + a * MIN, b: n.start + Math.min(b, m) * MIN })); if (!st.length) return null;
   const x = E.measure(n.date, n.start, n.start + m * MIN, st, []); if (!x) return null;
-  x.restless = n.restless * x.asleep / n.asleep; return { ...x, est: E.scoreNight(x, model).est };
+  x.restless = n.restless * x.asleep / n.asleep; return { ...x, est: mark(n, { ...x, bed: n.bed, wake: n.bed + m }) };
 }
 const long = n => n.stages.filter(s => s[0] === 'A' && s[2] - s[1] > E.FULL_WAKE_MIN && s[1] > T.shape(n).on && s[2] < T.shape(n).end);
 
-export function find(rows, model) {
+export function find(rows, mark) {
   const out = []; if (rows.length < 14) return out;
   const woke = rows.filter(n => n.awakenings > 0), clean = rows.filter(n => !n.awakenings), usualUp = median(rows.map(n => n.wake)), share = r => r.length / rows.length;
 
   /* long wake-ups, and the dozing that follows them */
   if (woke.length >= 3 && clean.length >= 5) {
     const gap = avg(clean, n => n.value) - avg(woke, n => n.value), W = woke.flatMap(n => long(n).map(s => ({ n, a: s[1], min: s[2] - s[1], at: n.bed + s[1], left: n.inBed - s[1] }))), late = W.filter(w => w.left <= 100), mins = r => r.reduce((t, w) => t + w.min, 0);
-    const re = woke.map(n => { const w = long(n).find(s => n.inBed - s[1] <= 100); if (!w) return null; const x = upAt(n, w[1], model); return x && { n, at: n.bed + w[1], was: n.est, now: x.est, lost: n.asleep - x.asleep }; }).filter(Boolean), better = re.filter(r => r.now - r.was >= 2).sort((a, b) => (b.now - b.was) - (a.now - a.was)), worst = [...woke].sort((a, b) => b.interrupt - a.interrupt).slice(0, 3);
+    const re = woke.map(n => { const w = long(n).find(s => n.inBed - s[1] <= 100); if (!w) return null; const x = upAt(n, w[1], mark); return x && { n, at: n.bed + w[1], was: n.est, now: x.est, lost: n.asleep - x.asleep }; }).filter(Boolean), better = re.filter(r => r.now - r.was >= 2).sort((a, b) => (b.now - b.was) - (a.now - a.was)), worst = [...woke].sort((a, b) => b.interrupt - a.interrupt).slice(0, 3);
     if (gap >= 2 && W.length) {
       const doze = late.length / W.length >= .5 && better.length >= 2, L = [
         `${woke.length} of ${rows.length} nights had a wake-up longer than five minutes. They average ${score({ value: avg(woke, n => n.value) })}. The other ${clean.length} average ${score({ value: avg(clean, n => n.value) })}.`,
-        `The longest: ${list(worst.map(n => `${Math.round(n.interrupt)} min on ${date(n.date)} (${n.isActual ? 'scored' : 'estimated'} ${score(n)})`))}.`,
+        `The longest: ${list(worst.map(n => `${Math.round(n.interrupt)} min on ${date(n.date)} (scored ${score(n)})`))}.`,
         `${late.length} of the ${W.length} wake-ups came in the last 100 minutes before you got up, and they hold ${Math.round(mins(late) / mins(W) * 100)}% of the time awake.`,
-        ...better.slice(0, 3).map(r => `On ${date(r.n.date)} you woke at ${clock(r.at)}, then stayed in bed until ${clock(r.n.wake)}. Getting up at ${clock(r.at)} would have scored about ${Math.round(r.now)} instead of ${Math.round(r.was)}, by the app’s estimate, with ${Math.round(r.lost)} minutes less sleep.`)];
-      if (re.length > better.length) L.push(`It wouldn’t have helped every time: on ${re.length - better.length} of ${re.length} such nights, getting up made little difference or lowered the estimate.`);
+        ...better.slice(0, 3).map(r => `On ${date(r.n.date)} you woke at ${clock(r.at)}, then stayed in bed until ${clock(r.n.wake)}. Getting up at ${clock(r.at)} would have scored about ${Math.round(r.now)} instead of ${Math.round(r.was)}, with ${Math.round(r.lost)} minutes less sleep.`)];
+      if (re.length > better.length) L.push(`It wouldn’t have helped every time: on ${re.length - better.length} of ${re.length} such nights, getting up made little difference or lowered the score.`);
       out.push({ id: 'wakeups', title: doze ? 'Your worst nights fall apart near the end' : 'A few long wake-ups do most of the damage', points: gap * share(woke), cost: gap * share(woke), nights: woke.map(n => n.date), lines: L, chart: 'wakes', science: ['soundsleep'], part: 'interrupt', design: 'block',
         short: doze ? `Nights with a long wake-up score ${Math.round(gap)} lower.` : `Nights with a long wake-up average ${Math.round(gap)} points less.`,
-        plan: doze ? { title: 'Get up when you wake', do: `If you wake after ${clock(Math.round((usualUp - 60) / 15) * 15)} and aren’t asleep again within about 10 minutes, get up for the day.` } : { title: 'Find what wakes you', do: 'Note what you notice on each wake-up: light, noise, heat, the bathroom or your mind racing.' } });
+        plan: doze ? { title: 'Get up when you wake', do: `If you wake after ${clock(Math.round((usualUp - 60) / 15) * 15)} and aren’t asleep again within about 10 minutes, get up for the day.` } : { title: 'Find what wakes you', look: true, do: 'Note what you notice on each wake-up: light, noise, heat, the bathroom or your mind racing.' } });
     }
   }
   /* slow to settle: is it new, and what do those nights share? */
@@ -50,19 +50,21 @@ export function find(rows, model) {
       lines: [`When your heart averages ${Math.round(h.xA)} bpm in the hour before bed, it runs at ${Math.round(h.yA)} for the first third of the night. When it averages ${Math.round(h.xB)}, it runs at ${Math.round(h.yB)}.`, ...(c ? [`On the fast nights ${Math.round(c.yA)}% of your light sleep has a low heart rate. On the calm ones it’s ${Math.round(c.yB)}%.`] : []), ...(b && b.effect < 0 ? [`It’s ${Math.round(b.yB)} bpm before bedtimes around ${clock(b.xB)}, and ${Math.round(b.yA)} around ${clock(b.xA)}.`] : []), `The fastest: ${list([...v].sort((p, q) => T.shape(q).pre - T.shape(p).pre).slice(0, 3).map(n => `${Math.round(T.shape(n).pre)} bpm on ${date(n.date)}`))}.`, `Based on the ${v.length} nights you wore the band for at least half an hour before bed.`],
       plan: { title: 'Slow down an hour sooner', do: `From about ${clock(median(rows.slice(-28).map(n => n.bed)) - 60)}, sit down, dim the lights, and stop work, gaming and chores.` } }); }
   /* what a good night looks like now */
-  const best = rows.filter(n => !n.awakenings && n.tts <= 15); if (best.length >= 8) { const top = Math.max(...best.map(n => n.value)), parts = E.COMPONENTS.map(q => [q.label.toLowerCase(), avg(best, n => n.lost[q.id])]).sort((p, q) => q[1] - p[1]);
-    out.push({ id: 'ceiling', title: top >= 89.5 ? 'You can already reach 90' : 'Even your cleanest nights stop short of 90', short: `${best.length} nights with quick settling and no long wake-up average ${score({ value: avg(best, n => n.value) })}.`, points: 0, nights: best.map(n => n.date), chart: 'scores', science: ['typical', 'soundsleep'], part: 'duration', design: 'none',
-      lines: [`On ${best.length} nights you settled within 15 minutes and had no long wake-up. They average ${score({ value: avg(best, n => n.value) })}, and the best reached ${Math.round(top)}.`, `On those nights the largest losses the app can place are ${list(parts.slice(0, 2).map(p => `${p[0]} (${n1(p[1])})`))}. About ${n1(avg(best, n => n.lost.other))} points have no known cause.`, model.n >= 7 ? `This uses scoring matched to ${model.n} of your real scores.` : `You’ve added ${model.n} real Google scores. With seven, the app can work out how Google really scores you and place those missing points.`],
-      plan: model.n >= 7 ? null : { title: 'Add seven real scores', do: 'Copy seven scores from Google Health, mixing good and bad nights. It takes about two minutes.' } }); }
+  const best = rows.filter(n => !n.awakenings && n.tts <= 15); if (best.length >= 8) { const top = Math.max(...best.map(n => n.value)), parts = best[0].marks.parts.map((q, i) => [q.label.toLowerCase(), avg(best, n => n.marks.parts[i].lost)]).sort((p, q) => q[1] - p[1]);
+    out.push({ id: 'ceiling', title: top >= 90 ? 'You can already reach 90' : 'Even your cleanest nights stop short of 90', short: `${best.length} nights with quick settling and no long wake-up average ${score({ value: avg(best, n => n.value) })}.`, points: 0, nights: best.map(n => n.date), chart: 'scores', science: ['restrict', 'hours'], part: 'duration', design: 'none',
+      lines: [`On ${best.length} nights you settled within 15 minutes and had no long wake-up. They average ${score({ value: avg(best, n => n.value) })}, and the best reached ${Math.round(top)}.`, `So a calm night isn’t enough on its own. What those nights still lose most on is ${list(parts.slice(0, 2).map(p => `${p[0]} (${n1(p[1])} points)`))}.`], plan: null }); }
   return out.sort((x, y) => y.points - x.points);
 }
 // One line for last night that names what decided it.
 export function lastNight(rows, i = rows.length - 1) {
-  const n = rows[i], past = rows.slice(Math.max(0, i - 28), i), m = past.length > 5 ? mean(past.map(x => x.value)) : n.value, w = long(n).sort((a, b) => (b[2] - b[1]) - (a[2] - a[1]))[0], t = past.length > 5 ? median(past.map(x => x.tts)) : 15;
-  if (w) return `You were awake for ${Math.round(w[2] - w[1])} minutes from ${clock(n.bed + w[1])}. That decided this night.`;
-  if (n.tts >= Math.max(25, t * 1.8)) return `It took ${Math.round(n.tts)} minutes to settle, against your usual ${Math.round(t)}.`;
-  if (past.length > 5 && n.asleep < median(past.map(x => x.asleep)) - 45) return `A short one: ${hm(n.asleep)} asleep, when you usually get ${hm(median(past.map(x => x.asleep)))}.`;
-  return n.value >= m + 1.5 ? `A clean night: settled in ${Math.round(n.tts)} minutes with no long wake-ups.` : `An ordinary night for you: ${Math.round(n.tts)} minutes to settle and no long wake-ups.`;
+  const n = rows[i], w = long(n).sort((a, b) => (b[2] - b[1]) - (a[2] - a[1]))[0], p = [...n.marks.parts].sort((a, b) => b.lost - a.lost)[0], c = Math.round(p.lost), cost = `${c} ${c === 1 ? 'point' : 'points'}`, b = p.bits, worst = [...b].sort((x, y) => y.lost - x.lost)[0];
+  if (n.value >= 90) return `A top night: ${hm(n.asleep)} asleep and hardly any of it broken.`;
+  if (p.id === 'unbroken') return w ? `You were awake for ${Math.round(w[2] - w[1])} minutes from ${clock(n.bed + w[1])}${b[0].x > w[2] - w[1] + 5 ? `, and ${b[0].text} in all` : ''}. Broken sleep cost the most, ${cost}.` : `Short stirs added up to ${b[0].text} awake. That cost the most, ${cost}.`;
+  if (p.id === 'amount') return n.asleep > 540 ? `You slept ${hm(n.asleep)}, longer than the healthy range. That cost the most, ${cost}.` : `You slept ${hm(n.asleep)}. Being short of full marks cost the most, ${cost}.`;
+  if (p.id === 'order') return `${{ early: `Only ${worst.text} of your deep sleep came in the first third`, late: `Only ${worst.text} of your REM came in the last third`, whole: `You finished ${worst.text} whole cycles` }[worst.id]}. Sleep order cost the most, ${cost}.`;
+  if (p.id === 'steady') return `You were ${b[0].text} off your usual times. That cost the most, ${cost}.`;
+  if (p.id === 'settling') return `It took ${b[0].text} to fall asleep. That cost the most, ${cost}.`;
+  return `${p.label} was ${b[0].text} of the night. That cost the most, ${cost}.`;
 }
 
 /* ---------- what only the person knows ----------
@@ -72,7 +74,7 @@ const Q = {
   settling: { usual: 'On slow nights, what’s usually going on?', on: n => `It took ${Math.round(n.tts)} minutes to settle before ${date(n.date)}. What was going on?`, picks: ['Mind busy', 'Phone or gaming', 'Late food', 'Exercise or work late', 'Not sleepy yet', 'Nothing unusual'] },
   heart: { usual: 'What are you usually doing in the hour before bed?', on: n => `Your heart averaged ${Math.round(T.shape(n).pre)} bpm before bed on the night before ${date(n.date)}. What were you doing?`, picks: ['Phone or gaming', 'Exercise', 'Work or study', 'Chores or a shower', 'Food or drink', 'Relaxing'] } };
 const FIX = {
-  Light: ['Block the light', 'Cover every gap in the curtains tonight, or wear an eye mask from bedtime.'], Noise: ['Cover the noise', 'Wear earplugs, or run steady fan noise all night.'], 'Too hot or cold': ['Fix the temperature', 'Keep a spare layer within reach, and open a window or turn the heating down an hour before bed.'],
+  Light: ['Block the light', 'Cover every gap in the curtains tonight, or wear an eye mask from bedtime.'], Noise: ['Cover the noise', 'Wear soft earplugs, and set your phone so only alarms get through.'], 'Too hot or cold': ['Fix the temperature', 'Keep a spare layer within reach, and open a window or turn the heating down an hour before bed.'],
   'Needed the toilet': ['Move your last drink earlier', 'Have your last full drink two hours before bed and go to the toilet just before you get in.'], 'Phone or gaming': ['Give the last hour back', 'Put the phone or game away an hour before bed, outside the bedroom if you can.'],
   'Late food': ['Eat earlier', 'Finish your last proper meal three hours before bed.'], 'Food or drink': ['Eat earlier', 'Finish your last proper meal three hours before bed.'], 'Exercise or work late': ['Finish sooner', 'Stop work or hard exercise at least two hours before bed.'], Exercise: ['Train earlier', 'Finish hard exercise at least two to four hours before bed.'],
   'Work or study': ['Close the day sooner', 'Stop work an hour before bed. Write down the next step so it’s off your mind.'], 'Chores or a shower': ['Move the jobs earlier', 'Finish chores and any hot shower at least an hour before bed, then sit down.'], 'Not sleepy yet': ['Wait until you’re sleepy', 'Go to bed 20 to 30 minutes later, only when you feel sleepy. Keep the same wake time.'],
@@ -85,7 +87,7 @@ export function question(c, rows, answers, today) {
 export function applyAnswers(c, answers) { // the commonest answer picks the fix
   const mine = answers.filter(x => x.id === c.id); if (!mine.length) return c;
   const n = {}; for (const x of mine) n[x.pick] = (n[x.pick] || 0) + 1; const [top, k] = Object.entries(n).filter(([x]) => FIX[x]).sort((a, b) => b[1] - a[1])[0] || [];
-  return { ...c, told: mine.map(x => `${x.night === 'usual' ? 'Usually' : date(x.night)}: ${x.pick.toLowerCase()}`), ...(top ? { because: `You said “${top.toLowerCase()}”${k > 1 ? ` ${k} times` : ''}.`, plan: { title: FIX[top][0], do: FIX[top][1] } } : {}) };
+  return { ...c, told: mine.map(x => `${x.night === 'usual' ? 'Usually' : date(x.night)}: ${x.pick.toLowerCase()}`), ...(top ? { pick: top, because: `You said “${top.toLowerCase()}”${k > 1 ? ` ${k} times` : ''}.`, plan: { title: FIX[top][0], do: FIX[top][1] } } : {}) };
 }
 /* What the average would be with some problems gone: those nights are lifted to this person's own clean-night average.
    A night with two problems gets half the lift from each, so the parts add up and nothing is counted twice. */

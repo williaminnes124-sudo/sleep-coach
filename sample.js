@@ -24,3 +24,9 @@ export function sample(today, { nights = 60, seed = 7, effects = true } = {}) {
   }
   return { sleep, logs, scores, extra: { steps, exercise, hrv, rhr, spo2, resp, temp } };
 }
+// A believable heart for the invented sleeper: it settles through the night, runs lowest in deep sleep and jumps on waking.
+export function heartbeats(nights) {
+  const r = rng(5); for (const n of Object.values(nights)) { const hr = [], hrv = [], late = r() < .25 ? 7 : 0, off = { A: 9, R: 3, L: 0, D: -3 };
+    for (let m = 2; m < n.inBed; m += 5) { const s = n.stages.find(q => m >= q[1] && m < q[2])?.[0] || 'L', u = m / n.inBed; hr.push([m, +(60 + late * (1 - u) + 5 * (1 - u) ** 2 + off[s] + (r() - .5) * 2.4).toFixed(1)]); hrv.push([m, Math.round(44 + 8 * u - late + (r() - .5) * 10)]); }
+    n.vit = { pre: +(69 + late + (r() - .5) * 6).toFixed(1), hr, hrv, resp: { D: 14.1, L: 14.6, R: 15.2 } }; } return nights;
+}

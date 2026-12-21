@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>Sleep Coach</title>
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://health.googleapis.com https://api.anthropic.com https://api.groq.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, minimum-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' https://health.googleapis.com https://api.anthropic.com https://api.groq.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -18,7 +18,9 @@
 </head>
 <body>
 <div id="sky" aria-hidden="true"></div>
+<header id="top"><span id="left"></span><div id="ribbon" tabindex="0" role="group" aria-label="Nights. Use the arrow keys to move."></div><button class="ico" data-act="settings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><span id="when" aria-live="polite"></span></header>
 <main id="view"></main>
+<section id="map" aria-label="Sky map" hidden></section>
 <nav id="tabs" aria-label="Main"></nav>
 <dialog id="sheet" aria-label="Details"></dialog>
 <div id="toast" popover="manual" role="status" aria-live="polite"></div>

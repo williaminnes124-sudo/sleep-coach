@@ -82,5 +82,5 @@ export function story(rows, i) {
 }
 export function suggestions(rows, done = []) {
   const y = links(rows).find(q => q.id === 'pre-early'); if (!y || y.effect < 0 || done.includes('quietHour')) return [];
-  return [{ id: 'quietHour', part: 'sound', pri: 3.5, title: 'A quiet last hour before bed', change: 'For the hour before bed, sit down, dim the lights and stop work, gaming, problem-solving and exercise.', why: `When your heart is around ${bpm(y.xA)} before bed, it’s still at ${bpm(y.yA)} through the first third of the night. When it’s around ${bpm(y.xB)}, it runs at ${bpm(y.yB)}. Google only counts light sleep as sound when your heart is low and steady.`, short: 'A fast heart at bedtime stays fast for hours.', design: 'paired', normal: 'Do what you normally do.' }];
+  return [{ id: 'quietHour', part: 'sound', pri: 3.5, title: 'A quiet last hour before bed', change: 'For the hour before bed, sit down, dim the lights and stop work, gaming, problem-solving and exercise.', why: `When your heart is around ${bpm(y.xA)} before bed, it’s still at ${bpm(y.yA)} through the first third of the night. When it’s around ${bpm(y.xB)}, it runs at ${bpm(y.yB)}.`, short: 'A fast heart at bedtime stays fast for hours.', design: 'paired', normal: 'Do what you normally do.' }];
 }

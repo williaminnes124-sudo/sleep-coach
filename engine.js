@@ -180,6 +180,7 @@ export const HABITS = [
   { id: 'screens', label: 'Phone in bed' }, { id: 'stress', label: 'Stressed or wired' }, { id: 'warmRoom', label: 'Room felt warm' },
 ];
 export function buildRows(data, scores, logs, model) {
+  const wound = Object.keys(logs).filter(k => logs[k].wind).sort()[0]; // nights before the first wind-down don't count as "without"
   const nights = Object.values(data.nights).sort((a, b) => a.date < b.date ? -1 : 1);
   return nights.map((n, i) => {
     const day = addDays(n.date, -1), prev = nights.slice(Math.max(0, i - 14), i).map(x => x.bed);
@@ -187,7 +188,7 @@ export function buildRows(data, scores, logs, model) {
     const v = { bed: n.bed, wake: n.wake, steps: data.steps?.[day] ?? null, exercise: data.exercise ? ex.reduce((s, e) => s + e.min, 0) : null,
       exGap: lastEx != null ? (n.start - lastEx) / 3600000 : null, nap: data.nights ? (data.naps?.[day] ?? 0) : null,
       bedShift: prev.length >= 5 ? Math.abs(n.bed - median(prev)) : null };
-    const log = logs[n.date]; for (const h of HABITS) v['h_' + h.id] = log?.habits ? (log.habits.includes(h.id) ? 1 : 0) : null;
+    const log = logs[n.date]; for (const h of HABITS) v['h_' + h.id] = log?.habits ? (log.habits.includes(h.id) ? 1 : 0) : null; v.wind = wound && n.date >= wound ? (log?.wind ? 1 : 0) : null;
     return { ...n, ...scoreNight(n, model, scores[n.date]), v, hrv: data.hrv?.[n.date] ?? null, rhr: data.rhr?.[n.date] ?? null,
       spo2: data.spo2?.[n.date] ?? null, resp: data.resp?.[n.date] ?? null, temp: data.temp?.[n.date] ?? null };
   });
@@ -199,11 +200,11 @@ export const FACTORS = [
   { id: 'wake', label: 'Wake time', hi: 'later', lo: 'earlier', fmt: 'clock' }, { id: 'steps', label: 'Steps the day before', hi: 'most active', lo: 'least active', fmt: 'int' },
   { id: 'exercise', label: 'Exercise minutes', hi: 'most exercise', lo: 'least exercise', fmt: 'min' }, { id: 'exGap', label: 'Gap between exercise and bed', hi: 'longest gap', lo: 'shortest gap', fmt: 'hr' },
   { id: 'nap', label: 'Naps', hi: 'longest nap', lo: 'no nap', fmt: 'min' },
-  ...HABITS.map(h => ({ id: 'h_' + h.id, label: h.label, binary: true })),
+  ...HABITS.map(h => ({ id: 'h_' + h.id, label: h.label, binary: true })), { id: 'wind', label: 'Wind-down in the app', binary: true },
 ];
-const ranks = a => { const s = a.map((x, i) => [x, i]).sort((p, q) => p[0] - q[0]), r = Array(a.length);
+export const ranks = a => { const s = a.map((x, i) => [x, i]).sort((p, q) => p[0] - q[0]), r = Array(a.length);
   for (let i = 0; i < s.length;) { let j = i; while (j < s.length && s[j][0] === s[i][0]) j++; for (let k = i; k < j; k++) r[s[k][1]] = (i + j - 1) / 2; i = j; } return r; };
-const corr = (x, y) => { const mx = mean(x), my = mean(y); let a = 0, b = 0, c = 0; for (let i = 0; i < x.length; i++) { a += (x[i] - mx) * (y[i] - my); b += (x[i] - mx) ** 2; c += (y[i] - my) ** 2; } return b && c ? a / Math.sqrt(b * c) : 0; };
+export const corr = (x, y) => { const mx = mean(x), my = mean(y); let a = 0, b = 0, c = 0; for (let i = 0; i < x.length; i++) { a += (x[i] - mx) * (y[i] - my); b += (x[i] - mx) ** 2; c += (y[i] - my) ** 2; } return b && c ? a / Math.sqrt(b * c) : 0; };
 const tried = new Map(); // the same comparison gives the same answer, so don't reshuffle it after every tap
 function permP(x, y, stat, seed, N = 1500) {
   const key = `${seed}|${N}|${x}|${y}`; if (tried.has(key)) return tried.get(key); if (tried.size > 800) tried.clear();
@@ -226,7 +227,7 @@ function levelBedtime(rows) {
   return rows.map((r, i) => ({ ...r, value: val[i], lost: Object.fromEntries(COMPONENTS.map(c => [c.id, parts[c.id][i]])) }));
 }
 
-export function findDrivers(rows) {
+export function findDrivers(rows, parts = COMPONENTS) {
   const out = [];
   FACTORS.forEach((F, k) => {
     let r = rows.filter(x => x.v[F.id] != null); if (F.binary) r = levelBedtime(r);
@@ -237,7 +238,7 @@ export function findDrivers(rows) {
       const s = [...r].sort((p, q) => p.v[F.id] - q.v[F.id]), t = Math.max(4, Math.floor(r.length / 3)); B = s.slice(0, t); A = s.slice(-t); }
     const p = F.binary ? permP(x, y, diff01, 11 + k) : permP(ranks(x), ranks(y), corr, 11 + k);
     const effect = mean(A.map(q => q.value)) - mean(B.map(q => q.value));
-    const part = COMPONENTS.map(c => ({ id: c.id, label: c.label, d: mean(B.map(q => q.lost[c.id])) - mean(A.map(q => q.lost[c.id])) })).sort((a, b) => Math.abs(b.d) - Math.abs(a.d))[0];
+    const part = parts.map(c => ({ id: c.id, label: c.label, d: mean(B.map(q => q.lost[c.id])) - mean(A.map(q => q.lost[c.id])) })).sort((a, b) => Math.abs(b.d) - Math.abs(a.d))[0];
     out.push({ ...F, n: r.length, p, effect, part, avgA: mean(A.map(q => q.value)), avgB: mean(B.map(q => q.value)), xA: mean(A.map(q => q.v[F.id])), xB: mean(B.map(q => q.v[F.id])), nA: A.length, nB: B.length });
   });
   // Testing many factors guarantees flukes, so "solid" needs a Benjamini-Hochberg pass at 5%.
@@ -339,10 +340,10 @@ export function findPatterns(rows) { // a lie-in is longer sleep by definition, 
 }
 export const unitLabel = (v, f) => f === 'clock' ? clock(v) : f === 'dur' ? hm(v) : f === 'bpm' ? `${Math.round(v)} bpm` : f === 'hr' ? `${v.toFixed(1)} h` : f === 'int' ? `${Math.round(v / 100) * 100}` : `${Math.round(v)} min`;
 export const unitText = (v, u) => u === 'dur' ? hm(v) : u === 'bpm' || u === 'ms' ? `${Math.round(v)} ${u}` : u === '%' ? `${Math.round(v)}%` : u === 'min/h' ? `${v.toFixed(1)} min an hour` : `${Math.round(v)} min`;
-export function suggestions(rows, model, done = []) {
-  const d = diagnose(rows, model); if (!d) return [];
+export function suggestions(rows, model, done = [], { d = diagnose(rows, model), drivers } = {}) {
+  if (!d) return [];
   const pats = findPatterns(rows), wr = pats.find(x => x.factor === 'wake' && x.outcome === 'restless' && x.effect > 0), bt = pats.find(x => x.factor === 'bed' && x.outcome === 'tts' && x.effect < 0);
-  const drv = findDrivers(rows), wc = wakeCluster(rows), S = [], add = (id, part, pri, title, change, why, design = 'paired', normal = 'Do what you normally do.') => S.push({ id, part, pri, title, change, why, design, normal, short: id === 'steadyWake' && wr ? `You’re about ${Math.round(wr.effect / wr.yB * 100)}% more restless on nights you sleep in.` : id === 'notEarly' ? `You settle about ${Math.round(-bt.effect)} minutes quicker on later bedtimes.` : '' });
+  const drv = drivers || findDrivers(rows), wc = wakeCluster(rows), S = [], add = (id, part, pri, title, change, why, design = 'paired', normal = 'Do what you normally do.') => S.push({ id, part, pri, title, change, why, design, normal, short: id === 'steadyWake' && wr ? `You’re about ${Math.round(wr.effect / wr.yB * 100)}% more restless on nights you sleep in.` : id === 'notEarly' ? `You settle about ${Math.round(-bt.effect)} minutes quicker on later bedtimes.` : '' });
   const D = id => drv.find(x => x.id === id), g = d.gain, hit = x => x && (x.level === 'solid' || x.level === 'maybe'), boost = x => x.level === 'solid' ? 4 : 1.5;
   // Alcohol is tested as a block, so the app never schedules a drinking night.
   const swaps = { caffeine: ['No caffeine after noon', 'Have your last caffeine before noon.'], alcohol: ['No alcohol', 'Skip alcohol this evening.'], lateMeal: ['Earlier dinner', 'Finish your last big meal at least 3 hours before bed.'], screens: ['Phone out of the bedroom', 'Charge your phone in another room.'], stress: ['Ten-minute brain dump', 'About 2 hours before bed, spend 10 minutes writing down worries and tomorrow\'s plan. Then close the notebook.'], warmRoom: ['Cooler room', 'Set the room about 2°C (4°F) cooler than usual, or drop one layer of bedding.'] };
@@ -355,7 +356,7 @@ export function suggestions(rows, model, done = []) {
   }
   const sh = D('bedShift'); if (hit(sh) && sh.effect < 0) add('steady', sh.part.id, Math.abs(sh.effect) + boost(sh), `Same bedtime, ${clock(r5(d.bed))}`, `Be in bed within 20 minutes of ${clock(r5(d.bed))}, weekends too.`, `Your steadiest nights averaged ${sh.avgB.toFixed(0)}. Your most shifted nights averaged ${sh.avgA.toFixed(0)}.`, 'block');
   const eg = D('exGap'); if (hit(eg) && eg.effect > 0) add('exEarly', eg.part.id, Math.abs(eg.effect) + boost(eg), 'Finish exercise 4 hours before bed', 'If you exercise today, finish at least 4 hours before bed.', `Your score is higher when exercise ends well before bed (${eg.avgA.toFixed(0)} against ${eg.avgB.toFixed(0)}).`);
-  if (wc?.clustered) add('sameTime', 'interrupt', g.interrupt + g.awakenings + 2, `Block the ${clock(wc.from + 30)} wake-up`, 'Use blackout curtains or an eye mask, plus earplugs or steady background noise. Check whether heating, pets, deliveries or a partner\'s alarm start around then.', `You woke between ${clock(wc.from)} and ${clock(wc.from + 60)} on ${wc.n} of ${wc.of} nights. A repeating clock time can point to something around you, like light, noise or heating.`);
+  if (wc?.clustered) add('sameTime', 'interrupt', g.interrupt + g.awakenings + 2, `Block the ${clock(wc.from + 30)} wake-up`, 'Use blackout curtains or an eye mask, plus earplugs. Check whether heating, pets, deliveries or a partner\'s alarm start around then.', `You woke between ${clock(wc.from)} and ${clock(wc.from + 60)} on ${wc.n} of ${wc.of} nights. A repeating clock time can point to something around you, like light, noise or heating.`);
   else if (g.interrupt + g.awakenings >= 1.5) add('fluids', 'interrupt', g.interrupt + g.awakenings, 'Stop drinking 2½ hours before bed', 'Have your last drink 2½ hours before bed and use the bathroom right before lights out.', `You average ${d.awakenings.toFixed(1)} full awakenings and ${d.interrupt.toFixed(0)} minutes awake in the night, at no fixed time.`);
   if (g.restless + g.sound >= 1) add('cool', 'restless', g.restless + g.sound * .5, 'Cooler room', swaps.warmRoom[1], `You average ${d.restless.toFixed(0)} restless minutes a night. Warmth is a common cause and quick to test.`);
   if (d.tts > 20 && g.tts >= 1) add('windDown', 'tts', g.tts, ttsBed < -.45 ? 'Go to bed only when sleepy' : 'Hot shower 90 minutes before bed', ttsBed < -.45 ? 'Wait until your eyes are heavy before getting in bed. Keep your normal wake time.' : 'Take a 10-minute hot shower about 90 minutes before bed, then keep the lights low.', `You take ${d.tts.toFixed(0)} minutes on average to reach sound sleep.${ttsBed < -.45 ? ' It takes longer on the nights you go to bed early.' : ''}`);

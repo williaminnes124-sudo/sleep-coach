@@ -5,13 +5,21 @@ const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)'), clamp
 const real = n => n.stages.filter(s => s[0] in LANE), stageAt = (st, m) => (st.find(s => m >= s[1] && m < s[2]) || st.filter(s => s[1] <= m).at(-1) || ['A'])[0];
 
 // How full a moon a score earns: 90 is a full one.
-export const fullness = v => clamp((v - 55) / 35, .05);
+export const fullness = v => clamp((v - 10) / 80, .05); // 90 fills the moon
 export function moon(f, r) { return f >= .995 ? `M0,${-r}A${r},${r} 0 1 1 0,${r}A${r},${r} 0 1 1 0,${-r}Z` : `M0,${-r}A${r},${r} 0 0 1 0,${r}A${(r * Math.abs(1 - 2 * f)).toFixed(2)},${r} 0 0 ${f > .5 ? 1 : 0} 0,${-r}Z`; }
 
 // The smoothed depth of the night, minute by minute, from 0 (top) to 1.
 function curve(n) { const st = real(n), N = Math.ceil(n.inBed), raw = Array.from({ length: N + 1 }, (_, m) => LANE[stageAt(st, m)]); return raw.map((_, m) => { let a = 0, b = 0; for (let k = -4; k <= 4; k++) { const v = raw[clamp(m + k, 0, N)], w = 5 - Math.abs(k); a += v * w; b += w; } return a / b; }); }
 // The whole night as one horizon line, for the home screen.
-export function skyline(n, H = 84) { const c = curve(n), W = 390, pts = []; for (let i = 0; i < c.length; i += 3) pts.push(`${(i / (c.length - 1) * W).toFixed(1)},${(c[i] * (H - 8)).toFixed(1)}`); pts.push(`${W},${(c.at(-1) * (H - 8)).toFixed(1)}`); return `<svg class="line390" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="hz" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c97a30" stop-opacity=".34"/><stop offset="1" stop-color="#c97a30" stop-opacity="0"/></linearGradient></defs><polygon class="rise" points="0,${H} ${pts.join(' ')} ${W},${H}" fill="url(#hz)"/><polyline class="draw" pathLength="1" points="${pts.join(' ')}"/></svg>`; }
+const PTS = 130, shapes = new WeakMap(); // every night drawn with the same number of points, so one can melt into another
+export function heights(n) { if (!shapes.has(n)) { const c = curve(n); shapes.set(n, Float32Array.from({ length: PTS + 1 }, (_, i) => c[Math.round(i / PTS * (c.length - 1))])); } return shapes.get(n); }
+const trace = (h, W, H) => Array.from(h, (v, i) => `${(i / PTS * W).toFixed(1)},${(v * (H - 8)).toFixed(1)}`).join(' ');
+let was = null, melt = 0;
+export function settleLine(svg, n, H = 84) { // melt the last landscape into this one
+  if (!n) return void (was = null); const to = heights(n), from = was; was = to; cancelAnimationFrame(melt); if (!svg || !from || from === to || still.matches) return; const fill = svg.querySelector('polygon'), line = svg.querySelector('polyline'), t0 = performance.now();
+  const f = t => { if (!svg.isConnected) return; const u = Math.min(1, Math.max(0, (t - t0) / 420)), e = 1 - (1 - u) ** 3, h = to.map((v, i) => from[i] + (v - from[i]) * e), p = trace(h, 390, H); line.setAttribute('points', p); fill.setAttribute('points', `0,${H} ${p} 390,${H}`); if (u < 1) { was = h; melt = requestAnimationFrame(f); } else was = to; }; f(t0);
+}
+export function skyline(n, H = 84) { const W = 390, pts = [trace(heights(n), W, H)]; return `<svg class="line390" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="hz" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c97a30" stop-opacity=".34"/><stop offset="1" stop-color="#c97a30" stop-opacity="0"/></linearGradient></defs><polygon class="rise" points="0,${H} ${pts.join(' ')} ${W},${H}" fill="url(#hz)"/><polyline class="draw" pathLength="1" points="${pts.join(' ')}"/></svg>`; }
 
 // The points of this night worth stopping for, in order. `at` is minutes after getting into bed.
 export function moments(n) {
@@ -51,7 +59,7 @@ export function mount(root, n, sky) {
   const base = () => root.getBoundingClientRect().top + scrollY - parseFloat(getComputedStyle(stage).top), goal = () => clamp((scrollY - base()) / LONG), jump = p => scrollTo(0, base() + p * LONG);
   function draw(p) {
     if (!W) return; shown = p; const t = p * n.inBed, k = p >= 1 ? 'A' : stageAt(st, t), cx = W * .45, y = depth(t), x = t * PX;
-    el.world.style.transform = `translateX(${cx - x}px)`; el.clip.setAttribute('width', x + el.L); const box = svg.getBoundingClientRect(); sky.to({ x: box.left + W * (.2 + .66 * p), y: box.top + H * (.3 - .18 * Math.sin(Math.PI * p)), r: 18, v: n.value }); sky.mood(k, clamp((p - .8) / .2)); el.dot.style.transform = `translate(${cx}px,${y}px)`; el.halo.dataset.at = `${cx}px,${y}px`;
+    el.world.style.transform = `translateX(${cx - x}px)`; el.clip.setAttribute('width', x + el.L); const box = svg.getBoundingClientRect(); sky.to({ x: box.left - sky.shift() + W * (.2 + .66 * p), y: box.top + H * (.3 - .18 * Math.sin(Math.PI * p)), r: 18, v: n.value }); sky.mood(k, clamp((p - .8) / .2)); el.dot.style.transform = `translate(${cx}px,${y}px)`; el.halo.dataset.at = `${cx}px,${y}px`;
     stage.dataset.s = k; q('.clk').textContent = E.clock(n.bed + t); q('.st').textContent = p >= 1 ? 'Up' : NAME[k]; const h = heart(t); q('.bpm').textContent = h ? `Heart ${Math.round(h)} bpm` : '';
     for (const b of root.querySelectorAll('[data-k]')) b.textContent = E.hm(st.reduce((a, s) => a + (s[0] === b.dataset.k ? clamp(t - s[1], 0, s[2] - s[1]) : 0), 0));
     const c = ms.filter(m => m.at <= t + .5).at(-1), say = c && (t - c.at < 45 || p >= 1) ? c.t : ''; if (say !== cap) { cap = say; const e = q('.cap'); e.textContent = say; e.classList.remove('in'); void e.offsetWidth; e.classList.add('in'); }

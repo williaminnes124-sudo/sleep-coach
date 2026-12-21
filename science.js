@@ -2,6 +2,19 @@
 // the app shows the card text and link itself, so a study can't be misquoted or made up.
 const doi = x => 'https://doi.org/' + x;
 export const SCIENCE = {
+  // What the Moon score is built on.
+  hours: { t: 'An expert panel recommends 8 to 10 hours for ages 14 to 17, 7 to 9 for adults and 7 to 8 from 65.', by: 'National Sleep Foundation, 2015', url: doi('10.1016/j.sleh.2014.12.010') },
+  restrict: { t: 'Two weeks of six hours or less in bed slowed people as much as up to two nights without sleep, and they barely noticed. Lapses built up once people were awake for more than 15.84 hours a day.', by: 'Van Dongen and others, 2003', url: doi('10.1093/sleep/26.2.117') },
+  need8: { t: 'Healthy young adults who caught up on sleep settled at 8.4 hours a night on average.', by: 'Kitamura and others, 2016', url: doi('10.1038/srep35812') },
+  good: { t: 'Experts call it good sleep if you fall asleep within 30 minutes, wake for over five minutes no more than once, and are awake for 20 minutes or less in all. For adults they call 16% to 20% deep sleep and 21% to 30% REM good.', by: 'National Sleep Foundation, 2017', url: doi('10.1016/j.sleh.2016.11.006') },
+  broken: { t: 'Being woken repeatedly cut good mood by 31%. Going to bed late instead cut it by 12%. Lost deep sleep explained part of the gap.', by: 'Finan and others, 2015', url: doi('10.5665/sleep.5154') },
+  refreshed: { t: 'How refreshed people felt followed how little of the night they spent awake. The sleep stages had little link.', by: 'Home sleep study, 2024', url: doi('10.1038/s41598-024-56668-0') },
+  deeplost: { t: 'Two nights of disturbed deep sleep made people sleepier in the day. Most tests of performance barely changed.', by: 'Groeger and others, 2014', url: doi('10.5665/sleep.3776') },
+  cycles: { t: 'Waking people in the middle of sleep cycles hurt their memory for words the next morning. Waking them between cycles did not. This was one small study.', by: 'Ficca and others, 2000', url: doi('10.1016/S0166-4328(00)00177-7') },
+  remlife: { t: 'In older men, every 5% less REM went with a 13% higher death rate. This is a link, not proof of cause.', by: 'Leary and others, 2020', url: doi('10.1001/jamaneurol.2020.2108') },
+  alert: { t: 'People were more alert on mornings after sleeping longer or later than usual for them.', by: 'Vallat and others, 2022', url: doi('10.1038/s41467-022-34503-2') },
+  inertia: { t: 'Waking out of deep sleep left people groggier in some studies. Many others found no link.', by: 'Review, 2019', url: doi('10.2147/NSS.S188911') },
+  regular: { t: 'How regular sleep times were predicted who lived longer better than hours of sleep did.', by: '60,977 people, 2023', url: doi('10.1093/sleep/zsad253') },
   order: { t: 'Deep sleep is highest in the first three hours. REM is highest in the morning hours.', by: 'Sleep lab study, 1991', url: doi('10.1093/sleep/14.4.294') },
   remclock: { t: 'REM follows the body clock. It peaks just after body temperature reaches its lowest point, and is highest when sleep ends around your habitual wake time.', by: 'Dijk and Czeisler, 1995', url: doi('10.1523/jneurosci.15-05-03526.1995') },
   deepfade: { t: 'Deep-sleep brain waves fade as the night goes on and depend only weakly on clock time.', by: 'Dijk and Czeisler, 1995', url: doi('10.1523/jneurosci.15-05-03526.1995') },
@@ -18,4 +31,13 @@ export const SCIENCE = {
   caffeinedose: { t: 'A 100 mg dose of caffeine had no clear effect four hours before bed. A 400 mg dose could harm sleep even 12 hours before.', by: 'Crossover trial, 2025', url: doi('10.1093/sleep/zsae230') },
   heat: { t: 'With normal bedding, a warm room increases waking and cuts both deep sleep and REM.', by: 'Review, 2012', url: doi('10.1186/1880-6805-31-14') },
   bath: { t: 'A warm shower or bath of at least 10 minutes, one to two hours before bed, helped people fall asleep faster. Heat leaving the hands and feet is the likely reason.', by: 'Review of 17 studies, 2019', url: doi('10.1016/j.smrv.2019.04.008') },
+  // What the fixes are built on.
+  cbti: { t: 'Across 241 trials of sleep therapy, spending less time awake in bed and getting up when you can’t sleep were among the parts that worked. General sleep tips were not essential.', by: 'Review of 31,452 people, 2024', url: doi('10.1001/jamapsychiatry.2023.5060') },
+  control: { t: 'Sleep doctors suggest one habit on its own for long-term insomnia: use the bed only for sleep, and get up when you can’t. They advise against relying on general sleep tips.', by: 'American Academy of Sleep Medicine, 2021', url: doi('10.5664/jcsm.8986') },
+  extend: { t: 'One personal session on sleeping longer added about 1.2 hours a night. It was tested on overweight adults who slept too little.', by: 'Tasali and others, 2022', url: doi('10.1001/jamainternmed.2021.8098') },
+  todo: { t: 'Five minutes writing a specific to-do list at bedtime helped 57 healthy young adults fall asleep faster than writing about finished tasks.', by: 'Scullin and others, 2018', url: doi('10.1037/xge0000374') },
+  ifthen: { t: 'Writing an “if this happens, then I do that” plan cut bedtime delay in two trials.', by: 'Valshtein and others, 2020', url: doi('10.1080/08870446.2019.1652753') },
+  mask: { t: 'People who slept in an eye mask learned better and were more alert the next day.', by: 'Greco and others, 2023', url: doi('10.1093/sleep/zsac305') },
+  light: { t: 'Experts recommend bright days, dim evenings and dark nights.', by: 'Expert group, 2022', url: doi('10.1371/journal.pbio.3001571') },
+  shift: { t: 'Moving bedtime an hour earlier each day for three days moved the body clock 0.6 hours in dim light, and 2.1 hours with bright light each morning.', by: 'Burgess and others, 2003', url: doi('10.1177/0748730403253585') },
 };
