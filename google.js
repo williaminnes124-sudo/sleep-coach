@@ -5,10 +5,10 @@ const API = 'https://health.googleapis.com/v4/users/me/dataTypes/', S = 'https:/
 export const SCOPES = ['sleep.readonly', 'health_metrics_and_measurements.readonly', 'activity_and_fitness.readonly'].map(x => S + x);
 export const redirectUri = () => location.origin + location.pathname.replace(/index\.html$/, '');
 
-export function signIn(clientId, silent = false) { // silent: Google answers at once, without showing a page
+export function signIn(clientId, silent = false, extra = []) { // silent: Google answers at once, without showing a page
   const state = [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, '0')).join('');
   localStorage.setItem('sc.state', state);
-  location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri(), response_type: 'token', scope: SCOPES.join(' '), state, include_granted_scopes: 'true', ...(silent && { prompt: 'none' }) }));
+  location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri(), response_type: 'token', scope: [...SCOPES, ...extra].join(' '), state, include_granted_scopes: 'true', ...(silent && { prompt: 'none' }) }));
 }
 export function readRedirect() { // returns null | {error} | {ok}
   const h = new URLSearchParams(location.hash.slice(1)); if (!h.has('state')) return null;
@@ -19,9 +19,10 @@ export function readRedirect() { // returns null | {error} | {ok}
   if (h.has('error')) return { error: h.get('error') === 'access_denied' ? 'Google sign-in was cancelled, or your email is not on the test user list.' : 'Google said: ' + h.get('error') };
   if (!h.get('access_token')) return { error: 'Google did not return access. Try again.' };
   if (!(h.get('scope') || '').includes('sleep.readonly')) return { error: 'Sleep access was not ticked. Connect again and tick every box.' };
-  localStorage.setItem('sc.token', JSON.stringify({ t: h.get('access_token'), x: Date.now() + (Number(h.get('expires_in')) - 60) * 1000 }));
+  localStorage.setItem('sc.token', JSON.stringify({ t: h.get('access_token'), x: Date.now() + (Number(h.get('expires_in')) - 60) * 1000, d: (h.get('scope') || '').includes('drive.appdata') }));
   return { ok: true };
 }
+export const canShare = () => { try { return !!token() && !!JSON.parse(localStorage.getItem('sc.token')).d; } catch { return false; } };
 export function token() { try { const k = JSON.parse(localStorage.getItem('sc.token')); return k && k.x > Date.now() ? k.t : null; } catch { return null; } }
 
 async function call(path, tk, body) {

@@ -1,5 +1,5 @@
 import * as E from './engine.js'; import * as G from './google.js'; import * as C from './coach.js'; import * as T from './stages.js'; import { SCIENCE } from './science.js'; import * as K from './cases.js'; import * as Y from './story.js'; import * as P from './points.js'; import * as Past from './scores.js'; import * as Sky from './sky.js'; import { sample, heartbeats } from './sample.js';
-import * as N from './nav.js'; import * as L from './lab.js'; import * as W from './wind.js'; import { share } from './poster.js'; import * as R from './rank.js'; import * as M from './tree.js'; import { analyse } from './analyse.js';
+import * as N from './nav.js'; import * as L from './lab.js'; import * as W from './wind.js'; import { share } from './poster.js'; import * as R from './rank.js'; import * as M from './tree.js'; import { analyse } from './analyse.js'; import * as D from './sync.js';
 const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const localKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const today = () => localKey(), tonight = () => new Date().getHours() < 4 ? today() : E.addDays(today(), 1);
@@ -7,7 +7,8 @@ const blank = () => ({ data: null, scores: {}, logs: {}, exp: null, past: [], cl
 const load = () => { try { const { chat, briefs, ...s } = { ...blank(), ...JSON.parse(localStorage.getItem('sc.v1') || '{}') }; return s; } catch { return blank(); } };
 let S = load(), demo = false, tab = 'today', view = 'sky', sub = { night: 'replay', plan: 'points' }, page = null, busy = false, A = null, at = null, sheet = null, thinking = false, failed = null, timer = 0, stack = [], quick = false, moving = false, rival = 'best', lab = null, aim = null, card = 0, span = 30, wide = false;
 const TON = 'tonight', ORDER = ['today', 'night', 'plan', 'trends'];
-const save = () => { A = null; lab = null; if (demo) return; try { localStorage.setItem('sc.v1', JSON.stringify(S)); } catch { toast('This phone is out of storage space for the app. Export a backup.'); } };
+const save = () => { A = null; lab = null; if (demo) return; try { localStorage.setItem('sc.v1', JSON.stringify(S)); } catch { toast('This phone is out of storage space for the app. Export a backup.'); } if (D.isOn()) { try { D.note(S); } catch { /* found again next time */ } if (!sharing) { clearTimeout(soonShare); soonShare = setTimeout(relay, 4000); } } };
+let sharing = false, soonShare = 0, shareNote = '';
 function analysis() {
   if (A) return A; if (!S.data) return null;
   return A = analyse({ ...S, past: S.past });
@@ -319,6 +320,8 @@ const SHEETS = {
   pick7() { const a = analysis(), l = P.pickNights(a.rows, S.scores, Math.max(1, 7 - a.model.n)); return `${head('Type seven scores')}<p class="sub">In Google Health, tap Sleep, then go back to each of these nights.</p><div>${l.sort((x, y) => x.date < y.date ? 1 : -1).map(n => `<label class="field"><span>${day(n.date)}</span><input type="number" inputmode="numeric" min="1" max="100" data-score="${n.date}" value="" placeholder="–"></label>`).join('')}</div><button class="btn" data-act="close">Done</button>`; },
   scores() { return `${head('Your Google scores')}<p class="sub">Open Google Health, tap Sleep, then step back through the days. They’re only used to compare Google with your Moon score.</p><button class="row" data-sheet="importer"><span>Import them all instead<small>From a Google download</small></span><span class="hot">Import</span></button><div>${[...analysis().rows].reverse().slice(0, 21).map(n => `<label class="field"><span>${day(n.date)}</span><input type="number" inputmode="numeric" min="1" max="100" data-score="${n.date}" value="${S.scores[n.date] ?? ''}" placeholder="–"></label>`).join('')}</div><button class="btn" data-act="close">Done</button>`; },
   own() { return `${head('Test my own idea')}<label class="stack">What will you change?<input type="text" id="own" maxlength="80" placeholder="Read a book instead of scrolling"></label><button class="btn" data-act="own">Start 14-night test</button>`; },
+  sharing() { const m = D.state(), when = m.at && new Date(m.at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+    return `${head('My other devices')}${m.on ? `<p>${sharing ? 'Syncing now…' : when ? `Last synced ${when}.` : 'Not synced yet.'}${D.waiting() && !sharing ? ' Some changes here are waiting to be sent.' : ''}</p>${shareNote ? `<p class="sub">${esc(shareNote)}</p>` : ''}<button class="btn" data-act="sharenow">Sync now</button><button class="btn alt" data-act="shareoff">Turn off on this device</button><button class="link" data-act="sharewipe">Delete the shared copy</button>` : `<p>Scores, check-ins, notes, plans, tests and settings you enter on one device appear on the others.</p><button class="btn" data-act="shareon">Turn on</button><p class="sub">Google will ask once for one more permission. Do this on each device.</p>`}<p class="fine">It uses a hidden folder in your own Google Drive that only this app can open. If you change the same thing in two places, the newest change wins. Your AI key and Google sign-in are never included.</p>`; },
   notes() { return `${head('Your notes')}<p class="sub">The AI weighs these up. Add your work hours, what you’ve tried, or anything about your room, health or routine.</p><textarea id="note" rows="3" maxlength="600" aria-label="New note" placeholder="I’ve already tried magnesium and it did nothing"></textarea><button class="btn" data-act="addnote">Save note</button><div>${S.notes.map(n => `<div class="row"><span>${esc(n.text)}<small>${day(n.date)}</small></span><button class="link" data-act="delnote" data-id="${n.id}" aria-label="Delete note">Delete</button></div>`).join('')}</div><p class="fine">Saved on this phone. They are sent only to the AI you turn on, or if you paste them into Claude.</p>`; },
   handoff() { return `${head('Review in your Claude app')}<ol class="steps"><li>Tap Copy my data.</li><li>Open Claude and start a new chat.</li><li>Paste and send. Then ask anything you like.</li></ol><button class="btn" data-act="copyall">Copy my data</button><a class="btn alt" href="https://claude.ai/new" target="_blank" rel="noopener">Open Claude</a><p class="fine">This copies up to 90 nights of sleep, heart, oxygen, breathing, skin temperature, steps and exercise, plus your habits, scores, tests and notes. Your name and email aren’t added. Copy again when you want newer nights included.</p>`; },
   groqsetup() { return `${head('Free AI with Groq')}<p class="sub">Groq runs a fast open AI model. The free plan covers about 100 updates a day, and you’ll need only a few. No card needed.</p><ol class="steps"><li>Make a free account and create a key at <a href="https://console.groq.com/keys" target="_blank" rel="noopener">Groq</a>.</li><li>In <a href="https://console.groq.com/settings/data-controls" target="_blank" rel="noopener">Data Controls</a>, turn on Zero Data Retention so Groq doesn’t keep your data.</li><li>Paste the key here. Don’t share it with anyone.</li></ol><label class="stack">Groq API key<input type="password" id="key" autocomplete="off" placeholder="gsk_…"></label><button class="btn" data-act="key" data-k="groq">Agree and turn on</button><p class="fine">Sends Groq a summary of all your nights plus recent nights in detail: sleep, heart, oxygen, breathing, skin temperature, steps and exercise, plus your habits, scores, tests and notes. Your name and email aren’t added. Groq’s terms say it is for developers, not consumer use. The key stays on this phone.</p>`; },
@@ -326,8 +329,8 @@ const SHEETS = {
   settings() { const r = analysis()?.rows.length || 0, row = (t, sub, attr, go = 'Open') => `<button class="row" ${attr}><span>${t}${sub ? `<small>${sub}</small>` : ''}</span><span class="sub">${go}</span></button>`;
     return `${head('Settings')}${S.data?.at && !demo ? `<p class="fine">Last sync ${new Date(S.data.at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}. ${r} nights.${S.data.missing?.length ? ` Google didn’t return: ${S.data.missing.join(', ')}.` : ''}</p>` : ''}
     <div class="set"><h3>Scores</h3>${demo ? '' : row('Import Google scores', 'From a Google download', 'data-sheet="importer"', '<span class="hot">Import</span>')}${row('Type Google scores', '', 'data-sheet="scores"')}${S.imported?.length ? row('Remove imported scores', `${S.imported.length} nights`, 'data-act="unimport"', 'Remove') : ''}</div>
-    ${demo ? '' : `<div class="set"><h3>Connections</h3>${row('Google connection', '', 'data-act="setup"')}${S.aiKey ? row('AI', `Now ${C.provider(S.aiKey) === 'groq' ? 'Groq' : 'Claude'}`, 'data-sheet="aisetup"', 'Change') + row('Turn off AI and remove key', '', 'data-act="keyoff"', 'Turn off') : row('Add an AI’s view', '', 'data-sheet="aisetup"', 'Set up')}${row('Review in my Claude app', '', 'data-sheet="handoff"')}</div>
-    <div class="set"><h3>Your data</h3>${row('Your notes', S.notes.length ? `${S.notes.length} saved` : '', 'data-sheet="notes"')}${row('Export backup', '', 'data-act="export"', 'Save')}<label class="row"><span>Restore backup</span><span class="sub">Choose</span><input type="file" id="restore" accept="application/json,.json" hidden></label>${row('Erase everything on this phone', '', 'data-act="wipe"', 'Erase')}</div>`}<p class="fine">Your data stays on this phone. It only leaves if you turn on AI, which sends it to the service you chose, or copy it into Claude yourself. This isn’t medical advice.</p><p class="fine">Version 16</p>`; },
+    ${demo ? '' : `<div class="set"><h3>Connections</h3>${row('Google connection', '', 'data-act="setup"')}${row('My other devices', D.isOn() ? 'Syncing through your Google Drive' : 'Keep your phone and computer the same', 'data-sheet="sharing"', D.isOn() ? 'On' : 'Set up')}${S.aiKey ? row('AI', `Now ${C.provider(S.aiKey) === 'groq' ? 'Groq' : 'Claude'}`, 'data-sheet="aisetup"', 'Change') + row('Turn off AI and remove key', '', 'data-act="keyoff"', 'Turn off') : row('Add an AI’s view', '', 'data-sheet="aisetup"', 'Set up')}${row('Review in my Claude app', '', 'data-sheet="handoff"')}</div>
+    <div class="set"><h3>Your data</h3>${row('Your notes', S.notes.length ? `${S.notes.length} saved` : '', 'data-sheet="notes"')}${row('Export backup', '', 'data-act="export"', 'Save')}<label class="row"><span>Restore backup</span><span class="sub">Choose</span><input type="file" id="restore" accept="application/json,.json" hidden></label>${row('Erase everything on this phone', '', 'data-act="wipe"', 'Erase')}</div>`}<p class="fine">${D.isOn() ? 'Your entries are also kept in your own Google Drive, in a folder only this app can open. Otherwise your data' : 'Your data'} stays on this phone. It only leaves if you turn on AI, which sends it to the service you chose, or copy it into Claude yourself. This isn’t medical advice.</p><p class="fine">Version 17</p>`; },
 };
 function open(name, args = {}, back) { sheet = { name, args }; const d = $('#sheet'); d.innerHTML = SHEETS[name](args); const up = d.open; if (!up) d.showModal(); d.classList.remove('deeper', 'higher'); void d.offsetWidth; d.classList.toggle('rise', !up); if (up && back != null) d.classList.add(back ? 'higher' : 'deeper'); d.scrollTop = 0; play(d, true); }
 function shut() { sheet = null; stack = []; if ($('#sheet').open) $('#sheet').close(); }
@@ -429,7 +432,7 @@ document.addEventListener('pointerdown', () => document.body.classList.remove('a
 /* ---------- actions ---------- */
 async function sync() {
   if (busy) return; if (!S.clientId) { page = 'setup'; return render(); }
-  if (!G.token()) return G.signIn(S.clientId);
+  if (!G.token()) return signIn();
   busy = true; render();
   try {
     const n = await G.download(today()), prev = S.data, old = Object.fromEntries(Object.entries(prev?.nights || {}).filter(([k]) => k < n.from && k >= E.addDays(today(), -180)));
@@ -441,12 +444,29 @@ async function sync() {
     if (e.status === 401) { localStorage.removeItem('sc.token'); toast('Google sign-in ran out. Tap sync to sign in again.'); }
     else toast(e.status === 403 ? 'Google refused: ' + e.message.slice(0, 160) : navigator.onLine ? 'Sync failed: ' + e.message.slice(0, 140) : 'You’re offline. Your saved nights are still here.');
   }
-  busy = false; render(); if (!evening()) arrive();
+  busy = false; render(); if (!evening()) arrive(); relay();
+}
+const signIn = (silent = false) => G.signIn(S.clientId, silent, D.isOn() ? [D.SCOPE] : []);
+// The other devices: fetch what they changed, add what this one changed. Quiet, unless the person asked for it.
+async function relay(asked) {
+  if (demo || sharing || !D.isOn()) return; if (!navigator.onLine) return asked === true && toast('You’re offline. Your changes are kept here until you’re back.');
+  if (!G.canShare()) return asked === true && signIn(); sharing = true; clearTimeout(soonShare); shareNote = '';
+  try {
+    const changed = await D.run(G.token(), () => { if (demo) throw Object.assign(new Error('Sample data'), { quiet: true }); return S; }, save, E.addDays(today(), -180));
+    if (changed && !sheet && !page && !busy) quickly(render); if (asked === true) toast(changed ? 'Updated from your other device.' : 'In step with your Google Drive.');
+  } catch (e) {
+    if (e.status === 401) localStorage.removeItem('sc.token');
+    shareNote = e.quiet ? '' : e.status === 401 ? 'Google sign-in ran out. Tap Sync now to sign in again.' : e.off ? 'The Google Drive API isn’t turned on in your Google project.' : e.status ? 'Google Drive refused: ' + e.message.slice(0, 140) : 'Couldn’t reach Google Drive. It will try again.';
+    if (asked === true && shareNote) toast(shareNote);
+  }
+  sharing = false; if (sheet?.name === 'sharing') { $('#sheet').innerHTML = SHEETS.sharing(); }
 }
 const startExp = s => { S.exp = E.newExperiment(s, tonight(), Math.floor(Math.random() * 1e9)); save(); go('test'); };
 const redo = () => { save(); render(); if (sheet) { const d = $('#sheet'), y = d.scrollTop; d.classList.remove('enter', 'rise', 'deeper', 'higher'); d.innerHTML = SHEETS[sheet.name](sheet.args); d.scrollTop = y; } };
 const pressed = b => { for (const x of b.parentElement.children) x.setAttribute('aria-pressed', x === b); };
 const acts = {
+  shareon() { if (!S.clientId || !S.data) return toast('Connect to Google first, then turn this on.'); D.turnOn(S); relay(true); if (sheet) redo(); }, sharenow() { relay(true); }, shareoff() { D.turnOff(); redo(); toast('Turned off here. Your other devices are unchanged.'); },
+  async sharewipe() { if (!confirm('Delete the shared copy from Google Drive? What is on each device stays.')) return; if (!G.canShare()) return signIn(); try { await D.erase(G.token()); redo(); toast('Deleted from Google Drive. Turn it off on your other devices too, or they will put it back.'); } catch (e) { toast('It couldn’t be deleted: ' + e.message.slice(0, 120)); } },
   sync, close: () => { shut(); render(); if (M.mapped()) M.freshMap(tree()); }, settings: () => open('settings'), setup() { shut(); page = 'setup'; render(); }, back() { page = null; render(); },
   map() { if (M.mapped()) { M.closeMap(here()); return render(); } shut(); M.openMap(tree()); levelled(); }, age(b) { S.age = b.dataset.id; save(); redo(); },
   feel(b) { const l = S.logs[b.dataset.date] ||= {}, v = +b.dataset.id; if (l.feel === v) delete l.feel; else l.feel = v; redo(); },
@@ -482,7 +502,7 @@ const acts = {
   stop() { if (confirm('Stop this test? Its progress is lost.')) { S.exp = null; save(); render(); } },
   finish() { const v = E.verdict(S.exp, analysis().rows); S.past.unshift({ id: S.exp.id, title: S.exp.title, call: v.call, diff: v.diff, at: today() }); S.exp = null; save(); render(); },
   export() { const { aiKey, ...safe } = S, u = URL.createObjectURL(new Blob([JSON.stringify(safe)], { type: 'application/json' })), a = Object.assign(document.createElement('a'), { href: u, download: `sleep-coach-${today()}.json` }); a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000); },
-  wipe() { if (confirm('Erase all nights, scores and tests from this phone? This can’t be undone.')) { Object.keys(localStorage).filter(k => k.startsWith('sc.')).forEach(k => localStorage.removeItem(k)); S = blank(); A = null; go('today'); } },
+  wipe() { if (confirm('Erase all nights, scores and tests from this phone? This can’t be undone.' + (D.isOn() ? ' The copy in your Google Drive stays.' : ''))) { D.turnOff(); clearTimeout(soonShare); Object.keys(localStorage).filter(k => k.startsWith('sc.')).forEach(k => localStorage.removeItem(k)); D.forget(); S = blank(); A = null; go('today'); } },
 };
 document.addEventListener('change', async e => {
   if (e.target.id !== 'gfile' || !e.target.files.length) return;
@@ -503,7 +523,7 @@ $('#sheet').addEventListener('cancel', e => { e.preventDefault(); acts.close(); 
 document.addEventListener('input', e => { const k = e.target.dataset.night; if (!k) return; const l = S.logs[k] ||= {}, t = e.target.value.trim(); if (t) l.note = t; else delete l.note; save(); });
 document.addEventListener('change', async e => {
   if (e.target.dataset.score) { const v = Math.round(+e.target.value), k = e.target.dataset.score; if (e.target.value === '') delete S.scores[k]; else if (v >= 1 && v <= 100) S.scores[k] = v; else return toast('Scores run from 1 to 100.'); save(); }
-  if (e.target.id === 'restore') { try { const j = JSON.parse(await e.target.files[0].text()); if (!j || typeof j.scores !== 'object' || typeof j.logs !== 'object') throw 0; S = { ...blank(), ...j, aiKey: S.aiKey }; save(); shut(); render(); toast('Backup restored'); } catch { toast('That file isn’t a Sleep Coach backup.'); } }
+  if (e.target.id === 'restore') { try { const j = JSON.parse(await e.target.files[0].text()); if (!j || typeof j.scores !== 'object' || typeof j.logs !== 'object') throw 0; S = { ...blank(), ...j, aiKey: S.aiKey }; save(); D.restored(S); shut(); render(); toast('Backup restored'); } catch { toast('That file isn’t a Sleep Coach backup.'); } }
 });
 // Pull a panel down to close it. Screens follow a sideways finger; charts and sliders keep their own drags.
 let touch = null, pending = null;
@@ -519,15 +539,17 @@ document.addEventListener('keydown', e => { const s = e.target.closest?.('svg[da
 
 // Last night isn't here yet: fetch it, renewing Google access without a tap when Google allows it.
 function auto() {
-  if (demo || busy || document.hidden || !S.clientId || !S.data?.nights || S.data.nights[today()]?.vit || !navigator.onLine) return false;
-  if (G.token()) { if (Date.now() - (S.data.at || 0) < 120000) return false; sync(); return true; }
+  if (demo || busy || document.hidden || !S.clientId || !S.data?.nights || !navigator.onLine) return false;
+  const due = !S.data.nights[today()]?.vit, others = D.isOn() && (D.waiting() || Date.now() - (D.state().at || 0) > 60000); if (!due && !others) return false;
+  if (G.token()) { if (!due || Date.now() - (S.data.at || 0) < 120000) { if (others) relay(); return false; } sync(); return true; }
   if (Date.now() - Number(localStorage.getItem('sc.silent') || 0) < 3600000) return false;
-  localStorage.setItem('sc.silent', Date.now()); G.signIn(S.clientId, true); return true;
+  localStorage.setItem('sc.silent', Date.now()); signIn(true); return true;
 }
 // Evenings open on tonight. The first look at a new night gets a moonrise.
 const evening = () => { const h = new Date().getHours(); return h >= 18 || h < 4; };
 function arrive() { if (demo || page || sheet || !S.data || !analysis().rows.length) return; const n = analysis().rows.at(-1); if (evening()) { tab = 'today'; at = TON; } else if (n.date === today() && S.seen !== n.date) { S.seen = n.date; save(); tab = 'today'; at = null; page = 'dawn'; Sky.start({ x: innerWidth / 2, y: innerHeight + 140, r: 30, v: 55, o: 1 }); } render(); }
 const back = G.readRedirect(); render(); arrive();
+if (back?.ok && D.isOn() && !G.canShare()) { D.turnOff(); setTimeout(() => toast('Google Drive wasn’t ticked, so syncing with your other devices is off. Turn it on again in Settings and tick every box.'), 4500); }
 if (back?.error) toast(back.error); else if (back?.needsTap) { localStorage.setItem('sc.silent', Date.now() + 12 * 3600000); toast('Tap the sync button to sign in to Google.'); } else if (back?.ok) sync(); else auto();
 let seen = today(), away = Date.now(); document.addEventListener('visibilitychange', () => { if (document.hidden) { away = Date.now(); return; } failed = null; queue(); if (seen !== today()) { seen = today(); at = null; render(); } if (Date.now() - away > 18e5) arrive(); auto(); });
 setInterval(() => { const e = $('#tl'); if (e && !document.hidden) e.textContent = left(target(analysis())); }, 20000);
